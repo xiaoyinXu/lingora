@@ -1,0 +1,138 @@
+import Foundation
+import SwiftUI
+import WidgetKit
+
+struct Lesson: TimelineEntry {
+    let date: Date
+    let word, ipa, pos, meaning, example, sentence, translation: String
+}
+
+struct Schedule: Decodable {
+    let words: [[String]]
+    let phrases: [[String]]
+
+    static func load(_ url: URL) throws -> Schedule {
+        let content = try JSONDecoder().decode(Schedule.self, from: Data(contentsOf: url))
+        guard !content.words.isEmpty, !content.phrases.isEmpty,
+              content.words.allSatisfy({ $0.count == 5 }), content.phrases.allSatisfy({ $0.count == 2 })
+        else { throw CocoaError(.fileReadCorruptFile) }
+        return content
+    }
+
+    func lesson(_ date: Date, timeZone: TimeZone = .current) -> Lesson {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 20))!
+        let day = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: date)).day!
+        func index(_ n: Int) -> Int { (day % n + n) % n }
+        let w = words[index(words.count)]
+        let s = phrases[index(phrases.count)]
+        return Lesson(date: date, word: w[0], ipa: w[1], pos: w[2], meaning: w[3],
+                      example: w[4], sentence: s[0], translation: s[1])
+    }
+
+    func entries(from now: Date, timeZone: TimeZone = .current) -> [Lesson] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let today = calendar.startOfDay(for: now)
+        return (0..<8).map { offset in
+            let date = offset == 0 ? now : calendar.date(byAdding: .day, value: offset, to: today)!
+            return lesson(date, timeZone: timeZone)
+        }
+    }
+}
+
+struct Provider: TimelineProvider {
+    static let schedule: Schedule = {
+        if let url = Bundle.main.url(forResource: "daily", withExtension: "json"),
+           let schedule = try? Schedule.load(url) { return schedule }
+        return Schedule(words: [["island","ˈaɪlənd","n.","岛屿","We took a boat to the island."]],
+                        phrases: [["Let’s take it one step at a time.", "我们一步一步来吧。"]])
+    }()
+    func placeholder(in context: Context) -> Lesson { Self.schedule.lesson(Date()) }
+    func getSnapshot(in context: Context, completion: @escaping (Lesson) -> Void) {
+        completion(placeholder(in: context))
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<Lesson>) -> Void) {
+        completion(Timeline(entries: Self.schedule.entries(from: Date()), policy: .atEnd))
+    }
+}
+
+struct Sea: View {
+    @Environment(\.colorScheme) var scheme
+    var body: some View {
+        LinearGradient(colors: scheme == .dark
+                       ? [Color(red: 0.08, green: 0.17, blue: 0.18), Color(red: 0.09, green: 0.28, blue: 0.26)]
+                       : [Color(red: 0.97, green: 0.99, blue: 0.96), Color(red: 0.82, green: 0.94, blue: 0.90)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+struct DailyView: View {
+    let item: Lesson
+    let family: WidgetFamily
+    @Environment(\.colorScheme) private var scheme
+    private var small: Bool { family == .systemSmall }
+    private var large: Bool { family == .systemLarge }
+    private var accent: Color {
+        scheme == .dark ? Color.mint : Color(red: 0.08, green: 0.43, blue: 0.36)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: large ? 9 : 4) {
+            HStack(spacing: 5) {
+                Image(systemName: "sun.horizon.fill").symbolRenderingMode(.palette)
+                    .foregroundStyle(accent, Color.orange).widgetAccentable()
+                Text("语屿").fontWeight(.semibold)
+                Spacer()
+                Text(item.date, format: .dateTime.month(.twoDigits).day(.twoDigits))
+                    .monospacedDigit()
+            }.font(.system(size: small ? 11 : 12)).foregroundStyle(accent)
+            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(item.word).font(.system(size: large ? 35 : (small ? 22 : 25), weight: .medium, design: .serif))
+                if !small { Text("/\(item.ipa)/").font(.system(size: large ? 14 : 12)).foregroundStyle(.secondary) }
+            }.lineLimit(1).minimumScaleFactor(0.68)
+            Text("\(item.pos)  \(item.meaning)").font(.system(size: large ? 16 : (small ? 11 : 13)))
+                .lineLimit(small ? 2 : 1).minimumScaleFactor(0.8)
+            if large {
+                Text(item.example).font(.system(size: 15)).foregroundStyle(.secondary).lineLimit(3)
+            }
+            Spacer(minLength: 0)
+            Divider()
+            Spacer(minLength: 0)
+            if large {
+                Label("每日一句", systemImage: "quote.opening").font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
+            }
+            Text(item.sentence).font(.system(size: large ? 22 : (small ? 14 : 17), weight: .medium, design: .serif))
+                .lineLimit(large || small ? 3 : 2).minimumScaleFactor(0.75)
+            if !small {
+                Text(item.translation).font(.system(size: large ? 15 : 13))
+                    .foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+#if !PREVIEW && !DESKTOP
+struct WidgetContent: View {
+    let item: Lesson
+    @Environment(\.widgetFamily) var family
+    var body: some View {
+        DailyView(item: item, family: family).containerBackground(for: .widget) { Sea() }
+    }
+}
+
+@main
+struct LingoraDaily: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "local.lingora.desktop.daily", provider: Provider()) { item in
+            WidgetContent(item: item)
+        }
+        .configurationDisplayName("语屿 · 每日英语")
+        .description("每天学一个单词和一句地道表达。")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+#endif

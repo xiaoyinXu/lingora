@@ -1,0 +1,262 @@
+import type { AISettings } from './ai-settings.js'
+import { SelectionAssistant } from './assistant.js'
+import { validateSelection, type SelectionSettings } from './selection.js'
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, dialog, shell } from 'electron'
+import { join, dirname } from 'node:path'
+import { mkdtempSync, mkdirSync } from 'node:fs'
+import { tmpdir, homedir } from 'node:os'
+import { MacSpeech, validate } from './speech.js'
+import { resolvePreferences, type Pronunciation } from './voice.js'
+import { DesktopCard } from './card.js'
+import { QuickShortcut } from './shortcut.js'
+import { learningFile } from './paths.js'
+import { Store, type Action } from './store.js'
+
+const testing = process.argv.includes('--lingora-test')
+app.setName('Lingora')
+const profileDir = testing
+  ? mkdtempSync(join(tmpdir(), 'lingora-e2e-'))
+  : join(app.getPath('appData'), 'Lingora')
+mkdirSync(profileDir, { recursive: true, mode: 0o700 })
+app.setPath('userData', profileDir)
+if (testing) app.disableHardwareAcceleration()
+const root = app.getAppPath()
+let main: BrowserWindow, quick: BrowserWindow, store: Store
+let quitting = false
+let card: DesktopCard
+let assistant: SelectionAssistant
+const speech = new MacSpeech(testing ? profileDir : undefined)
+
+function makeWindow(small: boolean) {
+  const win = new BrowserWindow({
+    title: 'Lingora · 语屿',
+    show: false,
+    backgroundColor: '#fcfcfa',
+    ...(small
+      ? {
+          width: 636,
+          height: 410,
+          frame: false,
+          alwaysOnTop: true,
+          resizable: false,
+          skipTaskbar: true,
+        }
+      : {
+          width: 1180,
+          height: 842,
+          minWidth: 930,
+          minHeight: 680,
+          titleBarStyle: 'hiddenInset',
+          trafficLightPosition: { x: 19, y: 18 },
+        }),
+    webPreferences: {
+      preload: join(root, 'build/preload.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      offscreen: testing,
+      backgroundThrottling: !testing,
+    },
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  win.on('close', (e) => {
+    if (!quitting) {
+      e.preventDefault()
+      win.hide()
+    }
+  })
+  if (small && !testing) win.on('blur', () => win.hide())
+  return win
+}
+function present(win: BrowserWindow) {
+  if (!testing) {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+  win.webContents.send('ui', win === quick ? 'focus' : 'refresh')
+}
+function toggleQuick() {
+  if (quick.isVisible()) {
+    quick.hide()
+    return
+  }
+  quick.center()
+  present(quick)
+}
+
+if (!testing && !app.requestSingleInstanceLock()) app.quit()
+else
+  app.whenReady().then(async () => {
+    session.defaultSession.setPermissionRequestHandler((_contents, _permission, cb) => cb(false))
+    let file: string
+    try {
+      file = learningFile(testing ? profileDir : homedir(), profileDir)
+      store = new Store(file, join(root, 'resources/dictionary.db'))
+    } catch (error) {
+      dialog.showErrorBox(
+        '无法打开语屿数据库',
+        '请检查 ~/.lingora 的可用空间和访问权限。\n' + String(error),
+      )
+      app.quit()
+      return
+    }
+    main = makeWindow(false)
+    quick = makeWindow(true)
+    assistant = new SelectionAssistant(main, store, testing)
+    for (const win of [main, quick]) {
+      win.webContents.on('before-mouse-event', (_, event) => {
+        if (event.type === 'mouseDown') assistant.dismiss()
+      })
+    }
+    ipcMain.handle('request', async ({ sender }, action: Action) => {
+      if (sender !== main.webContents && sender !== quick.webContents && !assistant.isPanel(sender))
+        throw Error('未知窗口')
+      const result = await store.run(action)
+      if (!['state', 'suggest'].includes(action.op)) {
+        for (const win of [main, quick]) win.webContents.send('ui', 'refresh')
+      }
+      return result
+    })
+    ipcMain.handle('pronunciation', async ({ sender }) => {
+      if (sender !== main.webContents) throw Error('只能在主窗口查看发音设置。')
+      const { options } = await speech.voices(true)
+      return { options, current: resolvePreferences(options, store.readPronunciation()) }
+    })
+    ipcMain.handle('speak', ({ sender }, text: string, preview?: Pronunciation) => {
+      if (sender !== main.webContents && sender !== quick.webContents && !assistant.isPanel(sender))
+        throw Error('未知窗口')
+      return speech.speak(text, preview ?? store.readPronunciation(), preview !== undefined)
+    })
+    ipcMain.on('stop-speech', () => speech.stop())
+    const shortcut = new QuickShortcut(
+      globalShortcut,
+      () => assistant.invokeShortcut(toggleQuick),
+      store.readShortcut(),
+      (key) => store.writeShortcut(key),
+    )
+    ipcMain.handle('ai-settings', ({ sender }) => {
+      if (sender !== main.webContents) throw Error('只能在主窗口查看 AI 设置。')
+      return store.aiInfo()
+    })
+    ipcMain.handle('shortcut', () => shortcut.status())
+    ipcMain.handle(
+      'save-settings',
+      async (
+        { sender },
+        key?: string,
+        voice?: Pronunciation,
+        selection?: SelectionSettings,
+        ai?: AISettings,
+      ) => {
+        if (sender !== main.webContents) throw Error('只能在主窗口修改设置。')
+        const prefs = voice === undefined ? undefined : validate((await speech.voices()).options, voice)
+        const helper = selection === undefined ? undefined : validateSelection(selection)
+        const current = shortcut.status()
+        if (key === undefined || (key === current.accelerator && current.registered)) {
+          store.savePreferences(undefined, prefs, helper, ai)
+        } else shortcut.change(key, (next) => store.savePreferences(next, prefs, helper, ai))
+        if (helper) assistant.configure()
+        return shortcut.status()
+      },
+    )
+    ipcMain.on('window', (_, action, word) => {
+      if (action === 'hide') quick.hide()
+      if (action === 'quick') toggleQuick()
+      if (action === 'main') {
+        quick.hide()
+        present(main)
+        if (typeof word === 'string' && word.trim() && word.length <= 160)
+          main.webContents.send('ui', 'lookup:' + word)
+      }
+    })
+    card = new DesktopCard(store, testing)
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([
+        {
+          label: app.name,
+          submenu: [
+            { role: 'about' },
+            { type: 'separator' },
+            {
+              id: 'settings',
+              label: '设置…',
+              accelerator: 'CommandOrControl+,',
+              click: () => {
+                quick.hide()
+                present(main)
+                main.webContents.send('ui', 'settings')
+              },
+            },
+            { type: 'separator' },
+            {
+              id: 'desktopCard',
+              type: 'checkbox',
+              label: '在桌面显示每日英语',
+              click: (item) => card.set(item, item.checked),
+            },
+            { type: 'separator' },
+            { role: 'services' },
+            { type: 'separator' },
+            { role: 'hide' },
+            { role: 'hideOthers' },
+            { role: 'unhide' },
+            { type: 'separator' },
+            { role: 'quit' },
+          ],
+        },
+        { role: 'editMenu' },
+        {
+          label: '学习数据',
+          submenu: [
+            {
+              label: '在访达中显示数据目录',
+              click: () => {
+                void shell.openPath(dirname(file))
+              },
+            },
+            {
+              label: '如何迁移到新电脑',
+              click: () => {
+                void dialog.showMessageBox(main, {
+                  type: 'info',
+                  title: '迁移学习数据',
+                  message: '将 ~/.lingora 文件夹复制到新电脑',
+                  detail:
+                    '先在两台电脑上完全退出语屿（⌘Q）。复制整个 ~/.lingora 文件夹到新电脑的个人目录，保留文件夹名称。若目标位置已有学习数据，请先备份，直接替换不会合并记录。\n\n打开语屿后即可继续学习。Codex 需要单独登录。',
+                })
+              },
+            },
+          ],
+        },
+        {
+          label: '窗口',
+          submenu: [
+            { label: '主窗口', accelerator: 'CommandOrControl+1', click: () => present(main) },
+            { label: '快捷查词', accelerator: 'CommandOrControl+K', click: toggleQuick },
+            { role: 'minimize' },
+            { role: 'close' },
+          ],
+        },
+      ]),
+    )
+    if (store.cardEnabled()) card.set(Menu.getApplicationMenu()!.getMenuItemById('desktopCard')!, true)
+    const page = join(root, 'dist/index.html')
+    await Promise.all([main.loadFile(page), quick.loadFile(page, { hash: 'quick' })])
+    present(main)
+    app.on('activate', () => {
+      if (!assistant.hasSelection()) present(main)
+    })
+    app.on('second-instance', () => present(main))
+  })
+app.on('before-quit', () => {
+  quitting = true
+  speech.stop()
+  assistant?.stop()
+  card?.stop()
+})
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
+  store?.close()
+})

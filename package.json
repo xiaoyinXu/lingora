@@ -1,0 +1,36 @@
+{
+  "name": "lingora",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "语屿 · 个人英语学习桌面应用",
+  "main": "build/main.js",
+  "scripts": {
+    "build": "python3 scripts/dictionary.py && sh scripts/selection.sh && tsc -p tsconfig.desktop.json && tsc --noEmit && vite build --base ./",
+    "start": "electron .",
+    "dev": "pnpm run build && pnpm run build:card && electron .",
+    "test": "pnpm run build && ELECTRON_RUN_AS_NODE=1 electron --test tests/*.mjs",
+    "screenshots": "pnpm run build && node scripts/preview.mjs",
+    "check-ai": "tsc -p tsconfig.desktop.json && node scripts/check-ai.mjs",
+    "package:mac": "pnpm run build && python3 scripts/package.py",
+    "preview:widget": "sh scripts/widget-preview.sh",
+    "build:card": "sh scripts/desktop-card.sh"
+  },
+  "dependencies": {
+    "@openai/codex-sdk": "0.179.0",
+    "lucide-react": "0.563.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "ts-fsrs": "^5.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "electron": "45.8.2",
+    "playwright-core": "1.60.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0"
+  },
+  "productName": "Lingora"
+}

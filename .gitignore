@@ -1,0 +1,35 @@
+# Dependencies, build output and local tooling
+node_modules/
+.pnpm-store/
+build/
+dist/
+out/
+coverage/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+
+# Local credentials and macOS signing material
+.env*
+!.env.example
+.codex/auth.json
+auth.json
+*.pem
+*.key
+*.p12
+*.p8
+*.pfx
+*.mobileprovision
+*.provisionprofile
+
+# Personal learning data, previews and generated dictionary
+.lingora/
+*.db
+*.db-*
+*.db.*
+*.sqlite*
+screenshots/
+backups/
+exports/

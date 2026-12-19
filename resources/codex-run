@@ -1,0 +1,6 @@
+#!/bin/sh
+# Preserve SDK arguments and stdin, but keep Lingora out of project config and Codex history.
+set -eu
+[ "$1" = exec ]
+shift
+exec "$LINGORA_CLI" exec --ignore-user-config --ephemeral "$@"

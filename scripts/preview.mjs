@@ -1,0 +1,367 @@
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import {
+  readdirSync,
+  statSync,
+  existsSync,
+  realpathSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs'
+import assert from 'node:assert/strict'
+import { join, basename, dirname } from 'node:path'
+import { tmpdir } from 'node:os'
+const packaged = process.argv.includes('--packaged')
+const executablePath = packaged
+  ? process.cwd() + '/out/Lingora.app/Contents/MacOS/Lingora'
+  : createRequire(import.meta.url)('electron')
+const app = await electron.launch({
+  executablePath,
+  args: [...(packaged ? [] : ['.']), '--lingora-test'],
+  timeout: 18000,
+})
+const profile = await app.evaluate(({ app }) => app.getPath('userData'))
+try {
+  assert.ok(existsSync(join(profile, '.lingora', 'lingora.db')))
+  assert.ok(!existsSync(join(profile, 'lingora.db')))
+  assert.equal(
+    await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu().items.some((x) => x.label === '学习数据'),
+    ),
+    true,
+  )
+  let main, quick
+  for (let i = 0; i < 60; i++) {
+    main = app.windows().find((p) => p.url().endsWith('index.html'))
+    quick = app.windows().find((p) => p.url().endsWith('#quick'))
+    if (main && quick) break
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  if (!main || !quick) throw Error('Missing windows: ' + app.windows().map((p) => p.url()))
+  main.setDefaultTimeout(8000)
+  for (const p of [main, quick]) {
+    p.on('pageerror', (e) => console.error(e))
+    await p.waitForSelector('input')
+  }
+  console.log(
+    'Electron',
+    await app.evaluate(({ app }) => app.getVersion()),
+    'Alt+Space registered',
+    await main.evaluate(async () => (await window.lingora.shortcut()).registered),
+  )
+  mkdirSync('screenshots', { recursive: true })
+  async function shot(name, page = main) {
+    await page.locator('.toast').waitFor({ state: 'hidden' })
+    await page.mouse.move(3, 3)
+    await page.waitForTimeout(250)
+    const capture = await app.evaluate(
+      ({ BrowserWindow }, url) =>
+        new Promise((resolve, reject) => {
+          const wc = BrowserWindow.getAllWindows().find(
+            (w) => w.webContents.getURL() === url,
+          ).webContents
+          const timer = setTimeout(() => reject(Error('No paint')), 5000)
+          wc.once('paint', (_e, _r, img) => {
+            clearTimeout(timer)
+            resolve(img.toPNG().toString('base64'))
+          })
+          wc.invalidate()
+        }),
+      page.url(),
+    )
+    const buf = Buffer.from(capture, 'base64')
+    assert.ok(buf.length > 5000)
+    writeFileSync('screenshots/' + name + '.png', buf)
+    console.log(name, buf.length)
+  }
+  async function click(label) {
+    await main.getByRole('button', { name: label, exact: true }).first().click()
+  }
+  const nav = (label) => main.locator('nav').getByText(label, { exact: false }).first().click()
+  const run = (action) => main.evaluate((a) => window.lingora.run(a), action)
+  const state = async () => (await run({ op: 'state' })).state
+  assert.equal((await state()).saved.length, 0)
+  if (packaged) {
+    const card = () =>
+      app.evaluate(({ Menu }) => {
+        const item = Menu.getApplicationMenu().getMenuItemById('desktopCard')
+        return { on: item.checked, ready: item.enabled }
+      })
+    const toggle = () =>
+      app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('desktopCard').click())
+    assert.deepEqual(await card(), { on: false, ready: true })
+    await toggle()
+    for (let i = 0; i < 50 && !(await card()).ready; i++) await main.waitForTimeout(100)
+    assert.deepEqual(await card(), { on: true, ready: true })
+    await toggle()
+    assert.deepEqual(await card(), { on: false, ready: true })
+    console.log('Desktop panel started and stopped')
+  }
+  await shot('welcome')
+  assert.ok(await main.locator('.brand').isVisible())
+  assert.equal(await main.locator('h1').textContent(), '今日学习')
+  assert.ok(await main.locator('.shortcut').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  assert.ok(
+    (await main.evaluate(async () => (await window.lingora.shortcut()).registered)) ||
+      (await main.locator('kbd').textContent()) === '⌘ K',
+  )
+  const openSettings = async () => {
+    const accelerator = await app.evaluate(({ Menu }) => {
+      const item = Menu.getApplicationMenu().getMenuItemById('settings')
+      item.click()
+      return item.accelerator
+    })
+    assert.equal(accelerator, 'CommandOrControl+,')
+    await main.locator('dialog[open]').waitFor()
+  }
+  await openSettings()
+  await shot('settings')
+  await click('AI 设置')
+  const field = (name) => main.getByLabel(name, { exact: true })
+  const currentAI = () => main.evaluate(() => window.lingora.aiSettings())
+  await field('默认配置模型').waitFor()
+  const ai = await currentAI()
+  console.log('Models:', ai.models.length, 'fallback:', ai.fallback)
+  await shot('ai-settings')
+  const alternate = ai.models.find((m) => m.id !== ai.prefs.base.model && m.efforts.includes('high'))
+  if (alternate) await field('中英翻译模型').selectOption(alternate.id)
+  await field('中英翻译推理强度').selectOption('high')
+  await field('查词讲解 Fast Mode').uncheck()
+  await field('本地缓存').uncheck()
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  const edited = (await currentAI()).prefs
+  assert.equal(edited.overrides.translate.effort, 'high')
+  if (alternate) assert.equal(edited.overrides.translate.model, alternate.id)
+  assert.equal(edited.overrides.explain.fast, false)
+  assert.equal(edited.cache, false)
+  await openSettings()
+  await click('AI 设置')
+  await field('中英翻译推理强度').waitFor()
+  assert.equal(await field('中英翻译推理强度').inputValue(), 'high')
+  await click('中英翻译跟随默认')
+  assert.equal(await field('中英翻译推理强度').inputValue(), ai.prefs.base.effort)
+  await click('取消')
+  assert.deepEqual((await currentAI()).prefs, edited)
+  await openSettings()
+  await click('AI 设置')
+  await field('默认配置模型').waitFor()
+  await click('恢复默认')
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  assert.deepEqual((await currentAI()).prefs, ai.prefs)
+  console.log('AI settings and scene overrides passed')
+  await openSettings()
+  await click('划词助手')
+  await main.getByLabel('触发方式').waitFor()
+  await shot('assistant')
+  const selection = await main.evaluate(() => window.lingora.selectionInfo())
+  assert.ok(selection.available)
+  console.log('Selection integration loaded. AX permission:', selection.trusted)
+  await main.getByLabel('触发方式').selectOption('toolbar')
+  await main.getByLabel('弹出延迟').press('ArrowRight')
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  const changed = await main.evaluate(() => window.lingora.selectionInfo())
+  assert.equal(changed.prefs.mode, 'toolbar')
+  assert.equal(changed.prefs.delay, 400)
+  await openSettings()
+  await click('划词助手')
+  await main.getByLabel('触发方式').waitFor()
+  await click('恢复默认')
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  await openSettings()
+  const recorder = main.locator('.recorder')
+  await recorder.click()
+  await recorder.press('Control+Alt+Shift+G')
+  assert.match(await recorder.textContent(), /⌃⌥⇧ G/)
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  assert.equal(
+    await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+Shift+G')),
+    true,
+  )
+  await click('设置')
+  await main.getByRole('switch').click()
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await main.locator('.shortcut kbd').textContent(), '⌘ K')
+  await openSettings()
+  await click('恢复默认')
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await main.locator('.shortcut kbd').textContent(), '⌥ Space')
+  const openVoice = async () => {
+    await openSettings()
+    await click('发音')
+    await main.locator('#speaker').waitFor()
+  }
+  const files = () => readdirSync(profile).filter((f) => f.endsWith('.aiff'))
+  async function checkVoice(action) {
+    const n = files().length
+    await action()
+    for (let i = 0; i < 120; i++) {
+      if (
+        files().length > n &&
+        statSync(join(profile, files().sort().at(-1))).size > 4000 &&
+        !(await main.getByRole('button', { name: /^停止(朗读)?$/ }).count())
+      )
+        return
+      await main.waitForTimeout(100)
+    }
+    throw Error('No synthesized speech file')
+  }
+  const voice = main.locator('#speaker')
+  const rate = main.locator('#rate')
+  await openVoice()
+  await shot('pronunciation')
+  const original = await voice.inputValue()
+  const other = await voice.locator('option').nth(1).getAttribute('value')
+  await voice.selectOption(other)
+  await click('英音')
+  await rate.press('ArrowLeft')
+  await rate.press('ArrowLeft')
+  assert.equal(await rate.inputValue(), '0.9')
+  await checkVoice(() => click('试听'))
+  await shot('pronunciation-uk')
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  await checkVoice(() => main.locator('.word [aria-label="朗读"]').click())
+  await checkVoice(() => main.locator('.sentence [aria-label="朗读"]').click())
+  await openVoice()
+  assert.equal(await rate.inputValue(), '0.9')
+  assert.equal(await main.getByRole('button', { name: '英音' }).getAttribute('aria-pressed'), 'true')
+  await click('美音')
+  assert.equal(await voice.inputValue(), other)
+  await click('恢复默认')
+  assert.equal(await voice.inputValue(), original)
+  await click('取消')
+  assert.equal((await main.evaluate(() => window.lingora.pronunciation())).current.accent, 'en_GB')
+  await openVoice()
+  await click('恢复默认')
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  assert.equal((await main.evaluate(() => window.lingora.pronunciation())).current.accent, 'en_US')
+  console.log('Pronunciation, preview, persistence and playback passed')
+  await main.locator('.sentence button[aria-label="加入单词本"]').click()
+  await main.locator('.sentence button[aria-label="取消收藏"]').waitFor()
+  for (const text of [
+    'clarify',
+    'compromise',
+    'insight',
+    'thrive',
+    'subtle',
+    'serendipity',
+    'resilient',
+  ]) {
+    const { entry } = await run({ op: 'lookup', text })
+    await run({ op: 'save', item: { front: entry.word, back: entry.translation, kind: 'word' } })
+  }
+  await main.locator('.homeSearch input').fill('robust')
+  await main.locator('.homeSearch input').press('Enter')
+  await main.locator('.detail h2').getByText('robust').waitFor()
+  await click('加入单词本')
+  await main.getByRole('button', { name: '取消收藏' }).waitFor()
+  await shot('dictionary')
+  await quick.locator('input').fill('clarify')
+  await quick.locator('input').press('Enter')
+  await quick.locator('.detail h2').waitFor()
+  await shot('quick', quick)
+  await checkVoice(() => quick.getByRole('button', { name: '朗读' }).click())
+  await quick.getByText('打开 Lingora').click()
+  await main.locator('.detail h2').getByText('clarify').waitFor()
+  await nav('单词本')
+  await main.locator('.list .line').nth(8).waitFor()
+  await shot('vocabulary')
+  await nav('间隔复习')
+  await click('显示答案')
+  await shot('review')
+  await click('简单')
+  await main.getByText('显示答案').waitFor()
+  assert.equal((await state()).done, 1)
+  await click('显示答案')
+  await click('记得')
+  await main.getByText('显示答案').waitFor()
+  await nav('今日学习')
+  await shot('today')
+  await nav('学习历史')
+  await click('复习')
+  assert.equal(await main.locator('.list .line').count(), 2)
+  await nav('中英翻译')
+  await main.locator('textarea').fill('我们一步一步来，先把最重要的事做好。')
+  if (process.argv.includes('--ai-live')) {
+    const area = main.locator('textarea')
+    await area.fill('If I had known you were coming, I would have baked a cake.')
+    await click('语法分析')
+    await main.locator('.output + .row, .error').first().waitFor({ timeout: 100000 })
+    assert.equal(
+      await main.locator('.error').count(),
+      0,
+      await main
+        .locator('.error')
+        .first()
+        .textContent({ timeout: 200 })
+        .catch(() => ''),
+    )
+    assert.equal((await state()).events[0].type, 'grammar')
+    await shot('grammar')
+    await main.locator('.buttons .primary').click()
+    await main.locator('.output + .row, .error').first().waitFor({ timeout: 100000 })
+    assert.equal((await state()).events[0].type, 'zh')
+    console.log('Live grammar and Fast translation:', (await state()).events[0].result)
+    await main.locator('.buttons .primary').click()
+    await main.getByText('本地缓存', { exact: true }).waitFor()
+    await area.fill('我们一步一步来，先把最重要的事做好。')
+  }
+  if (process.argv.includes('--live')) {
+    async function translate() {
+      await main.locator('.buttons .primary').click()
+      await main.locator('.output + .row, .error').first().waitFor({ timeout: 100000 })
+      assert.equal(
+        await main.locator('.error').count(),
+        0,
+        await main
+          .locator('.error')
+          .allTextContents()
+          .then((s) => s.join()),
+      )
+      console.log('translation', await main.locator('.output').textContent())
+    }
+    await translate()
+    await shot('translate')
+    await click('加入单词本')
+    await click('交换语言')
+    await translate()
+    await nav('AI 对话')
+    for (const msg of [
+      'I have went to the beach last weekend.',
+      'I picked up shells. Where did I say I went?',
+    ]) {
+      await main.locator('textarea').fill(msg)
+      await click('发送')
+      await main.locator('.bubble .icon,.error').last().waitFor({ timeout: 100000 })
+
+      await main.waitForFunction(() => !document.querySelector('.spin'), null, { timeout: 100000 })
+      assert.equal(await main.locator('.error').count(), 0)
+      console.log('chat', (await state()).chat.at(-1).result)
+    }
+    await shot('tutor')
+    await nav('查词')
+    await main.locator('.searchbox input').fill('resilient')
+    await main.locator('.searchbox input').press('Enter')
+    await click('AI 深度讲解')
+    await main.locator('.aiAnswer,.error').waitFor({ timeout: 100000 })
+    assert.equal(await main.locator('.error').count(), 0)
+    await shot('explain')
+  }
+  console.log('All interactions passed')
+} finally {
+  await app.close()
+  if (
+    basename(profile).startsWith('lingora-e2e-') &&
+    realpathSync(dirname(profile)) === realpathSync(tmpdir())
+  )
+    rmSync(profile, { recursive: true, force: true })
+}
