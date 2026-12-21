@@ -1,0 +1,187 @@
+// Run against the packaged app and its isolated SQLite test profile.
+import { _electron as electron } from 'playwright-core'
+import { basename, dirname, join } from 'node:path'
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import assert from 'node:assert/strict'
+
+const app = await electron.launch({
+  executablePath: join(process.cwd(), 'out/Lingora.app/Contents/MacOS/Lingora'),
+  args: ['--lingora-test'],
+})
+const profile = await app.evaluate(({ app }) => app.getPath('userData'))
+try {
+  let panel
+  for (let n = 0; n < 100 && !panel; n++) {
+    panel = app.windows().find((w) => w.url().endsWith('#selection'))
+    if (!panel) await new Promise((r) => setTimeout(r, 100))
+  }
+  assert.ok(panel)
+  panel.setDefaultTimeout(4000)
+  await panel.waitForSelector('.selectionRoot', { state: 'attached' })
+  const button = (name) => panel.getByRole('button', { name, exact: true })
+  const bounds = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().endsWith('#selection'))
+        .getBounds(),
+    )
+  const show = (text, kind = 'service') =>
+    app.evaluate(
+      ({ ipcMain, screen }, args) => {
+        const area = screen.getPrimaryDisplay().workArea
+        ipcMain.emit(
+          'lingora-example',
+          {},
+          {
+            ...args,
+            x: area.x + 240,
+            y: area.y + 64,
+            name: 'Google Chrome',
+            bundle: 'com.google.Chrome',
+            pid: 123456,
+          },
+        )
+      },
+      { text, kind },
+    )
+  const blur = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().endsWith('#selection'))
+        .emit('blur'),
+    )
+  const waitSize = async (width, height) => {
+    await panel.waitForFunction(
+      ([w, h]) => innerWidth === w && (!h || innerHeight === h),
+      [width, height],
+      { timeout: 3500 },
+    )
+    const actual = await bounds()
+    assert.equal(actual.width, width)
+    if (height) assert.equal(actual.height, height)
+    assert.ok(
+      await panel.locator('.bubblePanel').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    )
+  }
+  async function capture(name) {
+    await panel.mouse.move(2, 2)
+    await panel.evaluate(
+      () =>
+        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
+    const png = await app.evaluate(({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith('#selection'),
+      ).webContents
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('No panel paint')), 4000)
+        wc.once('paint', (_event, _rect, img) => {
+          clearTimeout(timer)
+          resolve(img.toPNG().toString('base64'))
+        })
+        wc.invalidate()
+      })
+    })
+    mkdirSync('screenshots', { recursive: true })
+    writeFileSync('screenshots/' + name + '.png', Buffer.from(png, 'base64'))
+  }
+  async function resize(width, height) {
+    const grip = panel.locator('.edge-se')
+    const box = await grip.boundingBox()
+    const initial = await bounds()
+    // Offscreen Chromium has no OS cursor. Replay a pointer delta from the captured edge.
+    await grip.evaluate((el) =>
+      el.addEventListener(
+        'pointerdown',
+        (e) => {
+          window.startPoint = [e.screenX, e.screenY, e.pointerId]
+        },
+        { once: true },
+      ),
+    )
+    await panel.mouse.move(box.x + 7, box.y + 7)
+    await panel.mouse.down()
+    const [x, y, pointerId] = await panel.evaluate(() => window.startPoint)
+    await grip.dispatchEvent('pointermove', {
+      buttons: 1,
+      pointerId,
+      screenX: x + width - initial.width,
+      screenY: y + height - initial.height,
+    })
+    await panel.mouse.up()
+    await waitSize(width, height)
+  }
+  const close = async () => {
+    await button('Close').click()
+    await panel.locator('.selectionWrap').waitFor({ state: 'detached' })
+  }
+  await show('deliberate')
+  await panel.locator('.sense').waitFor()
+  await waitSize(392)
+  await button('Pin window').click()
+  await blur()
+  await show('different', 'gesture')
+  await panel.waitForTimeout(450)
+  assert.equal(await panel.locator('strong').innerText(), 'deliberate')
+  await button('Unpin window').waitFor()
+  await resize(620, 365)
+  await button('Expand for reading').click()
+  await waitSize(760, 590)
+  await button('Restore window').click()
+  await waitSize(620, 365)
+  await close()
+  await show('A new selection', 'gesture')
+  await button('Pin window').waitFor()
+  assert.ok((await bounds()).width < 392)
+  await button('Chat').click()
+  await waitSize(620, 365)
+  await button('Pin window').click()
+  await blur()
+  await button('Unpin window').click()
+  await blur()
+  await panel.locator('.selectionWrap').waitFor({ state: 'detached' })
+  console.log('Pin, blur, passive selection, close, compact toolbar, resize and restore passed')
+  if (process.argv.includes('--live')) {
+    const passage =
+      'There is a quiet kind of courage in changing your mind. It means letting go of the comfort of being right, long enough to see what you might have missed. Sometimes the most honest answer is simply, “I see it differently now.”'
+    await show(passage, 'gesture')
+    await button('Translate').click()
+    await button('Pin window').click()
+    await panel.locator('.selectionAnswer,[role=alert]').first().waitFor({ timeout: 100000 })
+    assert.match(await panel.locator('.selectionAnswer').innerText(), /\p{Script=Han}/u)
+    await waitSize(620, 365)
+    await resize(684, 450)
+    await capture('selection-pinned')
+    assert.equal(
+      await panel
+        .locator('.selectionPair .selectionSource,.selectionPair .selectionAnswer')
+        .evaluateAll((els) => els.every((el) => el.scrollHeight <= el.clientHeight + 1)),
+      true,
+    )
+    await button('Expand for reading').click()
+    await waitSize(760, 590)
+    await button('Restore window').click()
+    await waitSize(684, 450)
+    await close()
+  }
+  await show('resilient')
+  await panel.locator('.sense').waitFor()
+  await panel.locator('.edge-e').dblclick()
+  await waitSize(392)
+  await close()
+  await show('curiosity')
+  await panel.locator('.sense').waitFor()
+  await waitSize(392)
+  assert.ok((await bounds()).height < 365)
+  await panel.keyboard.press('Escape')
+  await panel.locator('.selectionWrap').waitFor({ state: 'detached' })
+  console.log('Double-click reset, reopen and Escape passed')
+} finally {
+  await app.close()
+  if (
+    basename(profile).startsWith('lingora-e2e-') &&
+    realpathSync(dirname(profile)) === realpathSync(tmpdir())
+  )
+    rmSync(profile, { recursive: true, force: true })
+}

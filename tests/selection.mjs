@@ -8,6 +8,8 @@ import {
   shortcutReadsSelection,
   shouldTranslate,
   panelBounds,
+  resizeBounds,
+  edges,
 } from '../build/selection.js'
 import { Store } from '../build/store.js'
 import { tmpdir } from 'node:os'
@@ -108,4 +110,53 @@ test('a dragged toolbar stays anchored during expansion and fits negative displa
     width: 392,
     height: 460,
   })
+})
+
+test('manual sizing anchors all eight handles and clamps to negative display coordinates', () => {
+  const area = { x: -1440, y: 25, width: 1440, height: 875 }
+  const start = { x: -1100, y: 200, width: 500, height: 300 }
+  for (const edge of edges) {
+    const width = edge === 'n' || edge === 's' ? 500 : 680
+    const height = edge === 'e' || edge === 'w' ? 300 : 410
+    assert.deepEqual(resizeBounds(start, area, edge, { width, height }), {
+      x: edge.includes('w') ? -1280 : -1100,
+      y: edge.includes('n') ? 90 : 200,
+      width,
+      height,
+    })
+  }
+  assert.deepEqual(resizeBounds(start, area, 'nw', { width: 9999, height: 9999 }), {
+    x: -1432,
+    y: 33,
+    width: 832,
+    height: 467,
+  })
+  assert.deepEqual(resizeBounds(start, area, 'se', { width: -5, height: 1 }), {
+    ...start,
+    width: 392,
+    height: 210,
+  })
+  assert.deepEqual(panelBounds({ x: -1100, y: 200 }, area, 2000, 2000, true, true), {
+    x: -1432,
+    y: 33,
+    width: 1424,
+    height: 859,
+  })
+})
+test('manual panel size survives a SQLite reopen and resets independently of selection preferences', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lingora-size-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const open = () => new Store(join(dir, 'test.db'), 'resources/dictionary.db')
+  let db = open()
+  assert.equal(db.readPanelSize(), undefined)
+  db.writePanelSize({ x: 50, y: 80, width: 688, height: 530 })
+  db.close()
+  db = open()
+  db.writePanelSize({ width: NaN, height: 400 })
+  assert.deepEqual(db.readPanelSize(), { width: 688, height: 530 })
+  db.writePanelSize()
+  assert.equal(db.readPanelSize(), undefined)
+  assert.deepEqual(db.readSelection(), selectionDefaults)
+  assert.equal(db.state().events.length, 0)
+  db.close()
 })

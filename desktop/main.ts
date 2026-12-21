@@ -163,7 +163,7 @@ else
     assistant = new SelectionAssistant(main, store, testing)
     for (const win of [main, quick]) {
       win.webContents.on('before-mouse-event', (_, event) => {
-        if (event.type === 'mouseDown') assistant.dismiss()
+        if (event.type === 'mouseDown') assistant.dismissPassive()
       })
     }
     function refreshWindows() {

@@ -1595,6 +1595,131 @@ nav .chosen:hover {
   color: white;
   background: #105748;
 }
+.selectionWrap {
+  position: relative;
+  container-type: inline-size;
+}
+.selectionWrap.compact {
+  container-type: normal;
+}
+.selectionWrap.pinned .bubblePanel {
+  border-color: #79b7a6;
+}
+.selectionBar .icon.active {
+  background: #dcf0e8;
+  color: var(--green);
+}
+.selectionWrap.sized {
+  width: 100vw;
+  height: 100vh;
+}
+.sized .bubblePanel {
+  height: 100%;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+}
+.bubblePanel .selectionBar {
+  position: sticky;
+  z-index: 1;
+  top: -13px;
+  flex: none;
+  background: #fefffe;
+}
+.sized .selectionPair {
+  display: flex;
+  flex-direction: column;
+  min-height: 72px;
+  flex: 1 1 auto;
+}
+.sized .selectionPair .selectionSource,
+.sized .selectionPair .selectionAnswer,
+.sized .sense {
+  max-height: none;
+}
+.sized .selectionPair .row {
+  flex: none;
+}
+.sized .selectionChat:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 140px;
+}
+.sized .selectedPassage {
+  max-height: 28%;
+  flex: none;
+}
+.sized .selectionThread {
+  max-height: none;
+  flex: 1;
+}
+.sized .selectionCompose {
+  flex: none;
+}
+@container (min-width: 480px) {
+  .selectionPair {
+    padding: 12px 24px;
+  }
+  .selectionPair .selectionSource,
+  .selectionPair .selectionAnswer {
+    font-size: 17px;
+    line-height: 1.65;
+  }
+  .bubblePanel .selectionBar {
+    gap: 6px;
+  }
+}
+@container (max-width: 385px) {
+  .selectionBar button[aria-pressed] {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  .selectionBar:has(button:nth-of-type(7)) button[aria-pressed] svg {
+    display: none;
+  }
+}
+.resizeEdge {
+  position: absolute;
+  z-index: 2;
+  user-select: none;
+  touch-action: none;
+}
+.edge-n, .edge-s {
+  height: 10px;
+  left: 24px;
+  right: 24px;
+  cursor: ns-resize;
+}
+.edge-e, .edge-w {
+  width: 10px;
+  top: 24px;
+  bottom: 24px;
+  cursor: ew-resize;
+}
+.edge-n { top: 5px; }
+.edge-s { bottom: 5px; }
+.edge-w { left: 5px; }
+.edge-e { right: 5px; }
+.edge-ne, .edge-nw, .edge-sw, .edge-se {
+  width: 21px;
+  height: 21px;
+  cursor: nwse-resize;
+}
+.edge-nw { left: 5px; top: 5px; }
+.edge-se { right: 5px; bottom: 5px; }
+.edge-ne { right: 5px; top: 5px; cursor: nesw-resize; }
+.edge-sw { left: 5px; bottom: 5px; cursor: nesw-resize; }
+.edge-se::after {
+  content: '';
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  bottom: 11px;
+  right: 11px;
+  background: linear-gradient(135deg, transparent 40%, #9ab6ad 40% 49%, transparent 49% 64%, #9ab6ad 64% 73%, transparent 73%);
+}
+.edge-se:hover::after { filter: brightness(0.65); }
 .manual,
 .helperMessage {
   font-size: 13px;

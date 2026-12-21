@@ -4,6 +4,9 @@ import { Daily, type Lesson, type Part, type generateDaily } from './daily.js'
 import { validLanguage, defaultLanguage, type Language } from './language.js'
 import {
   selectionDefaults,
+  validPanelSize,
+  type PanelSize,
+  type ResizeEdge,
   validateSelection,
   type SelectionInfo,
   type SelectionPayload,
@@ -125,6 +128,28 @@ export class Store {
     return this.db.prepare("SELECT value FROM settings WHERE key='quickShortcut'").get()?.value as
       | string
       | undefined
+  }
+  readPanelSize(): PanelSize | undefined {
+    const raw = this.db
+      .prepare("SELECT value FROM settings WHERE key='selectionPanelSize'")
+      .get()?.value
+    if (typeof raw !== 'string') return
+    try {
+      const size = JSON.parse(raw)
+      if (validPanelSize(size)) return { width: size.width, height: size.height }
+    } catch {
+      /* Fall back to automatic sizing for a damaged preference. */
+    }
+  }
+  writePanelSize(size?: PanelSize) {
+    if (!size) {
+      this.db.prepare("DELETE FROM settings WHERE key='selectionPanelSize'").run()
+      return
+    }
+    if (!validPanelSize(size)) return
+    this.db
+      .prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('selectionPanelSize',?)")
+      .run(JSON.stringify({ width: size.width, height: size.height }))
   }
   readSelection(): SelectionSettings {
     const value = this.db.prepare("SELECT value FROM settings WHERE key='selection'").get()?.value
@@ -421,11 +446,12 @@ export type Bridge = {
   selectionInfo: (open?: boolean) => Promise<SelectionInfo>
   listenSelection: (fn: (value: SelectionPayload | null) => void) => () => void
   panel: (
-    action: 'ready' | 'resize' | 'close' | 'detail',
+    action: 'ready' | 'resize' | 'close' | 'detail' | 'pin' | 'unpin' | 'saved' | 'reader' | 'reset',
     id: number,
     height?: number,
     width?: number,
   ) => void
+  resizePanel: (id: number, edge: ResizeEdge, size: PanelSize, finish: boolean) => void
   movePanel: (id: number, x: number, y: number) => void
   language: () => Promise<Language>
   dailySettings: () => Promise<DailySettings>

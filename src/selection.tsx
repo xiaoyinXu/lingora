@@ -10,6 +10,9 @@ import {
   Check,
   Languages,
   GripVertical,
+  Pin,
+  Maximize2,
+  Minimize2,
   Sparkles,
   Volume2,
   X,
@@ -19,7 +22,13 @@ import {
 import { api, Busy, CopyText, Icon, request } from './shared'
 import type { Context } from '../desktop/ai'
 import type { Entry } from '../desktop/store'
-import type { SelectionInfo, SelectionPayload, SelectionSettings } from '../desktop/selection'
+import {
+  edges,
+  type PanelSize,
+  type SelectionInfo,
+  type SelectionPayload,
+  type SelectionSettings,
+} from '../desktop/selection'
 
 export function AssistantPrefs({
   info,
@@ -238,6 +247,68 @@ function SelectionChat({ text, visible }: { text: string; visible: boolean }) {
 
 type View = 'menu' | 'lookup' | 'translate' | 'summary' | 'chat'
 type Result = 'explain' | 'translate' | 'summary'
+function ResizeHandles({
+  id,
+  onResize,
+  onReset,
+}: {
+  id: number
+  onResize: () => void
+  onReset: () => void
+}) {
+  const { t } = useLanguage()
+  const start = useRef<{
+    pointer: number
+    x: number
+    y: number
+    width: number
+    height: number
+    last?: PanelSize
+  } | null>(null)
+  return (
+    <>
+      {edges.map((edge) => (
+        <div
+          key={edge}
+          className={'resizeEdge edge-' + edge}
+          title={t('拖动调整大小，双击恢复自动大小')}
+          onDoubleClick={onReset}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || !e.isPrimary) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            start.current = {
+              pointer: e.pointerId,
+              x: e.screenX,
+              y: e.screenY,
+              width: window.innerWidth,
+              height: window.innerHeight,
+            }
+          }}
+          onPointerMove={(e) => {
+            const from = start.current
+            if (!from || from.pointer !== e.pointerId || !(e.buttons & 1)) return
+            const dx = Math.round(e.screenX - from.x),
+              dy = Math.round(e.screenY - from.y)
+            if (!from.last && Math.abs(dx) + Math.abs(dy) < 3) return
+            if (!from.last) onResize()
+            from.last = {
+              width: from.width + (edge.includes('e') ? dx : edge.includes('w') ? -dx : 0),
+              height: from.height + (edge.includes('s') ? dy : edge.includes('n') ? -dy : 0),
+            }
+            api.resizePanel(id, edge, from.last, false)
+          }}
+          onLostPointerCapture={(e) => {
+            const from = start.current
+            if (from?.pointer !== e.pointerId) return
+            if (from.last) api.resizePanel(id, edge, from.last, true)
+            start.current = null
+          }}
+        />
+      ))}
+    </>
+  )
+}
+
 function SelectionView({ item }: { item: SelectionPayload }) {
   const { language, t, message: localize } = useLanguage()
 
@@ -259,14 +330,32 @@ function SelectionView({ item }: { item: SelectionPayload }) {
   const [reading, read] = useState('')
   const drag = useRef<{ x: number; y: number; pointer: number } | null>(null)
   const body = useRef<HTMLDivElement>(null)
+  const [pinned, pin] = useState(false)
+  const [hasSize, remember] = useState(item.hasSize)
+  const [layout, setLayout] = useState<'saved' | 'reader' | 'dragged' | 'auto'>(
+    item.hasSize ? 'saved' : 'auto',
+  )
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing) api.panel('close', id)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [id])
+  const expanded = view !== 'menu'
+  const mode = expanded ? layout : 'auto'
   useLayoutEffect(() => {
+    if (mode !== 'auto') {
+      if (mode !== 'dragged') api.panel(mode, id)
+      return
+    }
     const node = body.current!
     const resize = () => api.panel('resize', id, node.offsetHeight, node.offsetWidth)
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [id])
+  }, [id, mode])
   useEffect(() => {
     if (item.readAloud && entry) void play(text)
   }, [entry])
@@ -395,7 +484,16 @@ function SelectionView({ item }: { item: SelectionPayload }) {
   const target = view === 'translate' || view === 'summary' ? view : undefined
   const error = errors[target ?? 'explain']
   return (
-    <div className={'selectionWrap' + (compact ? ' compact' : '')} ref={body}>
+    <div
+      className={[
+        'selectionWrap',
+        compact ? 'compact' : '',
+        mode !== 'auto' ? 'sized' : '',
+        pinned ? 'pinned' : '',
+        expanded ? 'expanded' : '',
+      ].join(' ')}
+      ref={body}
+    >
       <section className="bubblePanel">
         <div className="row selectionBar" role="toolbar" aria-label={t('划词菜单')}>
           {handle}
@@ -429,6 +527,24 @@ function SelectionView({ item }: { item: SelectionPayload }) {
             {t('对话')}
           </button>
           <div className="grow" />
+          {expanded && (
+            <Icon
+              label={mode === 'reader' ? t('还原窗口') : t('展开阅读')}
+              onClick={() => setLayout(mode === 'reader' ? (hasSize ? 'saved' : 'auto') : 'reader')}
+            >
+              {mode === 'reader' ? <Minimize2 /> : <Maximize2 />}
+            </Icon>
+          )}
+          <Icon
+            label={pinned ? t('取消固定') : t('固定浮窗')}
+            active={pinned}
+            onClick={() => {
+              api.panel(pinned ? 'unpin' : 'pin', id)
+              pin(!pinned)
+            }}
+          >
+            <Pin fill={pinned ? 'currentColor' : 'none'} />
+          </Icon>
           {close}
         </div>
         {view === 'menu' && item.preview && (
@@ -547,6 +663,20 @@ function SelectionView({ item }: { item: SelectionPayload }) {
           </div>
         )}
       </section>
+      {expanded && (
+        <ResizeHandles
+          id={id}
+          onResize={() => {
+            remember(true)
+            setLayout('dragged')
+          }}
+          onReset={() => {
+            api.panel('reset', id)
+            remember(false)
+            setLayout('auto')
+          }}
+        />
+      )}
     </div>
   )
 }

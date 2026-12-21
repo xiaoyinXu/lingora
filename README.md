@@ -40,7 +40,9 @@ Lingora opens in English by default. Press ⌘, to open **Settings**, select **E
 
 在「Lingora → 设置… → 划词助手」中启用或关闭。默认智能识别，弹出延迟 300 ms，自动朗读关闭。「右键或快捷键查词时自动翻译」默认开启。通过 Chrome 右键菜单、macOS 服务或快捷键主动查询短语和句子时，会根据语言自动翻译。关闭后先显示操作菜单。延迟可设为 0–1500 ms。开启自动朗读后，命中词典时使用发音设置里的口音、音色和语速。排除应用可填写名称或 bundle ID，如 `Google Chrome, com.apple.Safari`。
 
-选中后，浮窗顶部提供「翻译」「总结」「对话」。点击翻译可看中英对照，原文和译文可分别朗读、复制、滚动。点击总结可查看中文摘要。点击对话会引用选区，输入问题后按 Enter 发送，Shift+Enter 换行。切换操作时保留本次选区的结果和对话。拖动左侧六个点可移动浮窗。点击外部或按 Esc 关闭。
+选中后，浮窗顶部提供「翻译」「总结」「对话」。点击翻译可看中英对照，原文和译文可分别朗读、复制、滚动。点击总结可查看中文摘要。点击对话会引用选区，输入问题后按 Enter 发送，Shift+Enter 换行。切换操作时保留本次选区的结果和对话。拖动左侧六个点可移动浮窗。展开后拖动任一边缘或四角即可调整大小，松手时自动保存到本机 SQLite。下次展开查词、翻译、总结或对话时沿用该尺寸，初始操作菜单始终保持紧凑。双击边缘或角落恢复自动大小。右上角的对角箭头可临时展开阅读，再点一次还原。
+
+点击图钉固定当前浮窗。固定时点击其他窗口、滚动或重新划词不会关闭或替换当前内容。再次点击可取消固定。关闭按钮和浮窗获得焦点时的 Esc 始终可用。固定状态不跨浮窗保留。
 
 - 智能识别。双击或拖选英文单词，菜单下还会预览离线释义。点击预览或书本图标可展开查词详情。
 - 浮动工具栏。选择单词后也只显示操作菜单。点击书本图标查词。
@@ -121,6 +123,7 @@ pnpm dev
 | `pnpm run check-ai` | 通过本机 Codex 登录在线翻译一条测试文本 |
 | `pnpm run package:mac` | 构建本机 macOS 应用并验证临时签名，需要 Xcode Command Line Tools |
 | `node scripts/preview.mjs --packaged` | 用打包后的应用运行离线交互测试 |
+| `node scripts/panel-preview.mjs` | 验证打包版浮窗缩放、固定和恢复，追加 `--live` 会实际翻译一段文字并截取固定浮窗 |
 | `node scripts/preview.mjs --packaged --mixed-live` | 在划词浮窗实际翻译一条英文夹中文的句子，会消耗 Codex 额度 |
 | `node scripts/preview.mjs --packaged --quick-live` | 额外测试快捷窗双向翻译、收藏和缓存，会消耗 Codex 额度 |
 | `node scripts/preview.mjs --packaged --ai-live` | 额外测试语法分析、Fast 翻译及缓存复用，会消耗 Codex 额度 |

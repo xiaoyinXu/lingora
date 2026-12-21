@@ -63,7 +63,22 @@ export function shouldTranslate(
 export type Target = { name: string; bundle: string }
 export type Point = { x: number; y: number }
 export type SelectionInfo = { prefs: SelectionSettings; trusted: boolean; available: boolean }
+export type PanelSize = { width: number; height: number }
+export const edges = ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'] as const
+export type ResizeEdge = (typeof edges)[number]
+export const minPanel = { width: 392, height: 210 }
+export function validPanelSize(size: PanelSize) {
+  return (
+    !!size &&
+    Number.isSafeInteger(size.width) &&
+    Number.isSafeInteger(size.height) &&
+    size.width >= minPanel.width &&
+    size.height >= minPanel.height
+  )
+}
+
 export type SelectionPayload = {
+  hasSize: boolean
   id: number
   text: string
   kind: 'word' | 'en' | 'zh'
@@ -108,9 +123,14 @@ export function panelBounds(
   height: number,
   requestedWidth = 392,
   moved = false,
+  manual = false,
 ) {
-  const width = Math.min(392, area.width - 16, Math.max(150, Math.ceil(requestedWidth)))
-  height = Math.min(Math.max(40, Math.ceil(height)), area.height - 16, 460)
+  const width = Math.min(
+    manual ? Infinity : 392,
+    area.width - 16,
+    Math.max(150, Math.ceil(requestedWidth)),
+  )
+  height = Math.min(Math.max(40, Math.ceil(height)), area.height - 16, manual ? Infinity : 460)
   const x = Math.round(
     Math.min(
       area.x + area.width - width - 8,
@@ -128,4 +148,29 @@ export function panelBounds(
     width,
     height,
   }
+}
+
+// Keep the opposite edge stationary when resizing from the left or top.
+export function resizeBounds(
+  current: Point & PanelSize,
+  area: Point & PanelSize,
+  edge: ResizeEdge,
+  size: PanelSize,
+) {
+  const west = edge.includes('w'),
+    north = edge.includes('n')
+  const right = current.x + current.width,
+    bottom = current.y + current.height
+  const maxWidth = west ? right - area.x - 8 : area.x + area.width - current.x - 8
+  const maxHeight = north ? bottom - area.y - 8 : area.y + area.height - current.y - 8
+  const width = Math.min(maxWidth, Math.max(minPanel.width, size.width))
+  const height = Math.min(maxHeight, Math.max(minPanel.height, size.height))
+  return panelBounds(
+    { x: west ? right - width : current.x, y: north ? bottom - height : current.y },
+    area,
+    height,
+    width,
+    true,
+    true,
+  )
 }

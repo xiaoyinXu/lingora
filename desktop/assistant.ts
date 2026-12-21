@@ -5,6 +5,10 @@ import {
   classify,
   excluded,
   panelBounds,
+  resizeBounds,
+  edges,
+  type PanelSize,
+  type ResizeEdge,
   shortcutReadsSelection,
   shouldTranslate,
   type SelectionTrigger,
@@ -27,6 +31,7 @@ type NativeEvent = Gesture | { kind: 'dismiss' } | { kind: 'result'; text: strin
 export class SelectionAssistant {
   private native?: Native
   private panel: BrowserWindow
+  private pinned = false
   private moved?: Point
   private position: Point = { x: 0, y: 0 }
   private serial = 0
@@ -77,15 +82,12 @@ export class SelectionAssistant {
     })
     this.panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     this.panel.webContents.on('will-navigate', (e) => e.preventDefault())
-    this.panel.on('blur', () => this.dismiss())
+    this.panel.on('blur', () => this.dismissPassive())
     this.panel.on('close', (event) => {
       if (!this.stopping) {
         event.preventDefault()
         this.dismiss()
       }
-    })
-    this.panel.webContents.on('before-input-event', (_, e) => {
-      if (e.key === 'Escape') this.dismiss()
     })
     ipcMain.handle('selection-info', ({ sender }, open: boolean) => {
       if (sender !== main.webContents) throw Error('未知窗口')
@@ -103,9 +105,27 @@ export class SelectionAssistant {
       if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return
       const { width, height } = this.panel.getBounds()
       const area = screen.getDisplayMatching({ x, y, width, height }).workArea
-      this.moved = panelBounds({ x, y }, area, height, width, true)
+      this.moved = panelBounds({ x, y }, area, height, width, true, true)
       this.panel.setPosition(this.moved.x, this.moved.y)
     })
+    ipcMain.on(
+      'selection-resize',
+      ({ sender }, id: number, edge: ResizeEdge, size: PanelSize, finish: boolean) => {
+        if (sender !== this.panel.webContents || !this.active || this.active.id !== id) return
+        if (
+          !edges.includes(edge) ||
+          !Number.isSafeInteger(size?.width) ||
+          !Number.isSafeInteger(size?.height)
+        )
+          return
+        const current = this.panel.getBounds()
+        const area = screen.getDisplayMatching(current).workArea
+        const next = resizeBounds(current, area, edge, size)
+        this.moved = next
+        this.panel.setBounds(next)
+        if (finish === true) this.store.writePanelSize(next)
+      },
+    )
     ipcMain.on(
       'selection-panel',
       ({ sender }, action: string, id: number, height?: number, width = 392) => {
@@ -116,7 +136,21 @@ export class SelectionAssistant {
           return
         }
         if (!this.active || this.active.id !== id) return
-        if (action === 'resize' && height && Number.isFinite(height) && Number.isFinite(width)) {
+        if (action === 'pin' || action === 'unpin') this.pinned = action === 'pin'
+        if (action === 'reset') this.store.writePanelSize()
+        const manual = action === 'reader' || action === 'saved'
+        if (manual) {
+          const size = action === 'reader' ? { width: 760, height: 590 } : this.store.readPanelSize()
+          if (!size) return
+          width = size.width
+          height = size.height
+        }
+        if (
+          (action === 'resize' || manual) &&
+          height &&
+          Number.isFinite(height) &&
+          Number.isFinite(width)
+        ) {
           const display = this.moved
             ? screen.getDisplayMatching(this.panel.getBounds())
             : screen.getDisplayNearestPoint(this.position)
@@ -126,6 +160,7 @@ export class SelectionAssistant {
             height,
             width,
             !!this.moved,
+            manual,
           )
           if (this.moved) this.moved = bounds
           this.panel.setBounds(bounds)
@@ -195,7 +230,7 @@ export class SelectionAssistant {
         const value = this.native?.poll()
         if (!value) return
         const event: NativeEvent = JSON.parse(value)
-        if (event.kind === 'dismiss') this.dismiss()
+        if (event.kind === 'dismiss') this.dismissPassive()
         else if (event.kind === 'result') {
           const previous = this.pending
           if (!previous) return
@@ -211,6 +246,7 @@ export class SelectionAssistant {
     const source = { name: 'Google Chrome', bundle: 'com.google.Chrome' }
     if (!this.prefs.enabled || excluded(source, this.prefs)) return false
     if (passive) {
+      if (this.pinned) return true
       if (!['smart', 'toolbar'].includes(this.prefs.mode)) return false
       if (!this.testing && this.native && JSON.parse(this.native.front()).bundle !== source.bundle)
         return false
@@ -227,6 +263,7 @@ export class SelectionAssistant {
     return !!this.active
   }
   invokeShortcut(fallback: () => void) {
+    if (this.pinned) return fallback()
     // Re-read the selection before sending it. Keyboard navigation may have
     // changed it since the passive toolbar appeared.
     if (
@@ -250,6 +287,7 @@ export class SelectionAssistant {
     this.receive(JSON.parse(this.native.front()), fallback)
   }
   private receive(event: Gesture, fallback?: () => void) {
+    if (this.pinned && event.kind === 'gesture') return
     this.dismiss()
     if (
       !this.prefs.enabled ||
@@ -292,6 +330,7 @@ export class SelectionAssistant {
     this.trigger = event.kind
     this.active = {
       ...selection,
+      hasSize: !!this.store.readPanelSize(),
       id: ++this.serial,
       auto,
       preview: auto && event.kind === 'gesture',
@@ -305,7 +344,11 @@ export class SelectionAssistant {
   private publish() {
     if (this.ready && this.active) this.panel.webContents.send('selection', this.active)
   }
+  dismissPassive() {
+    if (!this.pinned) this.dismiss()
+  }
   dismiss() {
+    this.pinned = false
     clearTimeout(this.timer)
     this.pending = undefined
     this.fallback = undefined
