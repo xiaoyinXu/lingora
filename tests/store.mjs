@@ -40,6 +40,52 @@ test('offline lookup, prefix escaping and history after reopen', async (t) => {
   db.restart()
   assert.equal(db.store.state().events.length, 5)
 })
+test('offline spelling suggestions rank likely words without saving guesses', async (t) => {
+  const { store } = setup(t)
+  for (const [text, expected] of [
+    ['recieve', 'receive'],
+    ['resilent', 'resilient'],
+    ['resilliEnt', 'resilient'],
+    ['definately', 'definitely'],
+    ['enviroment', 'environment'],
+    ['langauge', 'language'],
+    ['acomodate', 'accommodate'],
+    ['speling', 'spelling'],
+    ['sophosticated', 'sophisticated'],
+  ]) {
+    const result = await store.run({ op: 'lookup', text })
+    const typing = await store.run({ op: 'suggest', text })
+    assert.equal(result.corrections[0]?.word, expected, text)
+    assert.ok(result.corrections[0].meaning)
+    assert.equal(typing.corrections[0]?.word, expected, text)
+    assert.ok(result.corrections.length <= 3)
+  }
+  assert.equal(store.state().events.length, 0)
+  await store.run({ op: 'lookup', text: 'receive' })
+  assert.deepEqual(
+    store.state().events.map((e) => e.source),
+    ['receive'],
+  )
+})
+test('corrections preserve exact entries and skip sentences, short and unrelated text', async (t) => {
+  const { store } = setup(t)
+  const rare = await store.run({ op: 'lookup', text: 'teh' })
+  assert.equal(rare.entry.word, 'teh')
+  assert.equal(rare.corrections[0].word, 'the')
+  for (const text of [
+    'receive',
+    'resilient',
+    'a',
+    'to',
+    '中文',
+    'figure out',
+    'hello world!',
+    'a'.repeat(80),
+    'qzxxqzz',
+  ]) {
+    assert.deepEqual((await store.run({ op: 'lookup', text })).corrections, [], text)
+  }
+})
 test('save, deduplicate, FSRS, reject duplicate grade, reopen and remove', async (t) => {
   const db = setup(t)
   for (const [front, kind] of [

@@ -5,6 +5,7 @@ const api: Bridge = {
   pronunciation: () => ipcRenderer.invoke('pronunciation'),
   aiSettings: () => ipcRenderer.invoke('ai-settings'),
   language: () => ipcRenderer.invoke('language'),
+  resizeQuick: (height) => ipcRenderer.send('quick-height', height),
   onLanguage: (fn) => {
     const handle = (_: unknown, next: Parameters<typeof fn>[0]) => fn(next)
     ipcRenderer.on('language', handle)

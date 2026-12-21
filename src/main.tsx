@@ -66,6 +66,7 @@ function App() {
         .catch((e) => setToast(e.message))
     const off = api.listen((event) => {
       if (event === 'settings') openSettings(true)
+      else if (event === 'reset-quick' && quick) navigate('dict')
       else if (event.startsWith('translate:')) navigate('translate', event.slice(10))
       else if (event.startsWith('lookup:')) navigate('dict', event.slice(7))
       else refresh()

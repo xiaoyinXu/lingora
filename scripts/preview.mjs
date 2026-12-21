@@ -131,6 +131,108 @@ try {
       name,
     )
   }
+  const quickField = quick.locator('textarea')
+  const compact = async () => {
+    await quick.waitForFunction(
+      () => window.innerHeight <= 100 && document.querySelector('textarea')?.value === '',
+      null,
+      { timeout: 3000 },
+    )
+    assert.equal(await quick.locator('.lookupBody').innerText(), '')
+    assert.equal(await quick.locator('.prompts').count(), 0)
+  }
+  await main.locator('.shortcut').click()
+  const bounds = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().endsWith('#quick'))
+        .getBounds(),
+    )
+  await compact()
+  const initial = await bounds()
+  await quickField.fill('resili')
+  await quick.locator('.suggestions button').first().waitFor({ timeout: 3000 })
+  await quickField.fill('resilient')
+  await quickField.press('Enter')
+  await quick.locator('.detail .definition').waitFor({ timeout: 3000 })
+  await quick.waitForFunction(
+    () =>
+      window.innerHeight > 180 &&
+      window.innerHeight < 310 &&
+      document.querySelector('.lookupBody').clientHeight ===
+        document.querySelector('.lookupContent').offsetHeight,
+    null,
+    { timeout: 3000 },
+  )
+  await shot('quick-resilient', quick)
+  const expanded = await bounds()
+  assert.equal(expanded.y, initial.y)
+  assert.equal(expanded.x, initial.x)
+  assert.ok(expanded.height > initial.height)
+  assert.ok((await state()).events.some((e) => e.type === 'lookup' && e.source === 'resilient'))
+  await quick.getByRole('button', { name: 'Clear', exact: true }).click()
+  await compact()
+  await shot('quick-empty', quick)
+  await quickField.fill('resilent')
+  const suggestions = quick.locator('.suggestions button')
+  await suggestions.first().waitFor()
+  assert.match(await suggestions.first().innerText(), /resilient/)
+  await shot('quick-spelling', quick)
+  await quickField.press('ArrowDown')
+  await quickField.press('Enter')
+  await quick.locator('.detail h2').getByText('resilient', { exact: true }).waitFor()
+  await quickField.fill('recieve')
+  await quickField.press('Enter')
+  await quick.locator('.detail h2').getByText('receive', { exact: true }).waitFor()
+  assert.equal(await quickField.inputValue(), 'receive')
+  await shot('quick-corrected', quick)
+  await quick.locator('.spellingLink').click()
+  await suggestions.first().waitFor()
+  assert.equal(await quickField.inputValue(), 'recieve')
+  assert.ok(!(await state()).events.some((e) => e.source === 'recieve'))
+  await suggestions.first().click()
+  await quick.locator('.detail h2').getByText('receive', { exact: true }).waitFor()
+  await quickField.fill('teh')
+  await quickField.press('Enter')
+  await quick.locator('.detail h2').getByText('teh', { exact: true }).waitFor()
+  assert.match(await quick.locator('.spellingLink').innerText(), /the/)
+  await quick.locator('.spellingLink').click()
+  await quick.locator('.detail h2').getByText('the', { exact: true }).waitFor()
+  console.log('Inline completion, keyboard, automatic correction, undo and exact spelling passed')
+  await quickField.fill('What matters most to you?')
+  await quick.locator('.quickHint').waitFor()
+  await shot('quick-sentence', quick)
+  await quickField.fill('incitative')
+  await quickField.press('Enter')
+  await quick.waitForFunction(
+    () => {
+      const body = document.querySelector('.lookupBody')
+      return (
+        window.innerHeight === 480 &&
+        body.scrollHeight > body.clientHeight &&
+        document.querySelector('footer').getBoundingClientRect().bottom === window.innerHeight
+      )
+    },
+    null,
+    { timeout: 4000 },
+  )
+  await quick.locator('.buttons').scrollIntoViewIfNeeded()
+  // Offscreen windows never become visible. Simulate the native hide event.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((w) => w.webContents.getURL().endsWith('#quick'))
+      .emit('hide'),
+  )
+  await compact()
+  await main.locator('.shortcut').click()
+  await compact()
+  assert.deepEqual(await bounds(), initial)
+  await nav('Dictionary')
+  await main.locator('.prompts').getByText('resilient', { exact: true }).waitFor()
+  await main.locator('.searchbox input').fill('definately')
+  await main.locator('.searchbox input').press('Enter')
+  await main.locator('.detail h2').getByText('definitely', { exact: true }).waitFor()
+  console.log('Compact quick lookup, scroll limit, hide reset and retained main history passed')
   await nav('Translate')
   await main.locator('textarea').fill('Keep this draft.')
   await openSettings()
@@ -171,7 +273,6 @@ try {
     for (const file of files) assert.ok(statSync(join(profile, file)).size > 4000)
     console.log('Desktop panel started, synthesized word and sentence, and stopped')
   }
-  const quickField = quick.locator('textarea')
   await quickField.fill('figure out')
   await quickField.press('Enter')
   await quick.locator('.detail .definition').waitFor({ timeout: 4000 })

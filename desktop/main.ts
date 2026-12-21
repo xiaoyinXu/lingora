@@ -2,7 +2,17 @@ import { type Language, type Message, translate } from './language.js'
 import type { AISettings } from './ai-settings.js'
 import { SelectionAssistant } from './assistant.js'
 import { validateSelection, type SelectionSettings } from './selection.js'
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, session, dialog, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  session,
+  dialog,
+  shell,
+  screen,
+} from 'electron'
 import { join, dirname } from 'node:path'
 import { mkdtempSync, mkdirSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
@@ -27,6 +37,9 @@ let quitting = false
 let card: DesktopCard
 let assistant: SelectionAssistant
 const speech = new MacSpeech(testing ? profileDir : undefined)
+const quickWidth = 560
+const quickHeight = 92
+const maxQuickHeight = 480
 
 function makeWindow(small: boolean) {
   const win = new BrowserWindow({
@@ -35,8 +48,8 @@ function makeWindow(small: boolean) {
     backgroundColor: '#fcfcfa',
     ...(small
       ? {
-          width: 636,
-          height: 410,
+          width: quickWidth,
+          height: quickHeight,
           frame: false,
           alwaysOnTop: true,
           resizable: false,
@@ -67,7 +80,12 @@ function makeWindow(small: boolean) {
       win.hide()
     }
   })
-  if (small && !testing) win.on('blur', () => win.hide())
+  if (small) {
+    if (!testing) win.on('blur', () => win.hide())
+    win.on('hide', () => {
+      if (!quitting) win.webContents.send('ui', 'reset-quick')
+    })
+  }
   return win
 }
 function present(win: BrowserWindow) {
@@ -83,7 +101,14 @@ function toggleQuick() {
     quick.hide()
     return
   }
-  quick.center()
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  // Reserve room below the search field so typing doesn't move it.
+  quick.setBounds({
+    x: Math.round(area.x + (area.width - quickWidth) / 2),
+    y: area.y + Math.max(8, Math.min(Math.round(area.height * 0.3), area.height - maxQuickHeight - 8)),
+    width: quickWidth,
+    height: quickHeight,
+  })
   present(quick)
 }
 
@@ -106,6 +131,18 @@ else
     ipcMain.handle('language', () => store.readLanguage())
     main = makeWindow(false)
     quick = makeWindow(true)
+    ipcMain.on('quick-height', ({ sender }, requested: number) => {
+      if (sender !== quick.webContents || !Number.isFinite(requested)) return
+      const bounds = quick.getBounds()
+      const area = screen.getDisplayMatching(bounds).workArea
+      const height = Math.min(
+        maxQuickHeight,
+        area.height - 16,
+        Math.max(quickHeight, Math.ceil(requested)),
+      )
+      const y = Math.max(area.y + 8, Math.min(bounds.y, area.y + area.height - height - 8))
+      if (height !== bounds.height || y !== bounds.y) quick.setBounds({ ...bounds, y, height })
+    })
     assistant = new SelectionAssistant(main, store, testing)
     for (const win of [main, quick]) {
       win.webContents.on('before-mouse-event', (_, event) => {

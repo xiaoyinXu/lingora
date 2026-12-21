@@ -161,11 +161,9 @@ const english = {
   '查单词、短语，或输入中英文句子翻译': 'Look up a word or translate a sentence',
   输入英文单词或短语: 'Enter an English word or phrase',
   翻译: 'Translate',
-  按回车: 'Press Enter to translate ',
-  '未命中本地缓存时，会将原文发送给 Codex。':
-    'Text is sent to Codex only if there is no cached result.',
-  '⇧ ↵ 换行　·': '⇧ ↵ New line  ·',
   最近查词: 'Recent lookups',
+  猜你想搜: 'Did you mean?',
+  改查原拼写: 'Search instead for',
   试试这些词: 'Try these words',
   '离线词典 · ECDICT　770,611 条词条': 'Offline dictionary · ECDICT · 770,611 entries',
   '正在翻译…': 'Translating…',

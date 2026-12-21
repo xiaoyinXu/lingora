@@ -9,6 +9,7 @@ import {
 import type { Pronunciation, VoiceSettings } from './voice.js'
 import type { Shortcut } from './shortcut.js'
 import { DatabaseSync } from 'node:sqlite'
+import { corrections, type Correction } from './spelling.js'
 import { createEmptyCard, fsrs, type Grade } from 'ts-fsrs'
 import {
   defaultsAI,
@@ -143,9 +144,9 @@ export class Store {
   peek(text: string) {
     return this.dict
       .prepare(
-        'SELECT word,phonetic,translation,definition,tag,exchange FROM dictionary WHERE word=? ORDER BY word=? COLLATE BINARY DESC LIMIT 1',
+        'SELECT word,phonetic,translation,definition,tag,exchange,frequency FROM dictionary WHERE word=? ORDER BY word=? COLLATE BINARY DESC LIMIT 1',
       )
-      .get(text, text) as Entry | undefined
+      .get(text, text) as (Entry & { frequency: number }) | undefined
   }
   savePreferences(
     key?: string,
@@ -235,10 +236,20 @@ export class Store {
         const prefix = clean(a.text, 160).replace(/[!%_]/g, '!$&')
         const rows = this.dict
           .prepare(
-            "SELECT word FROM dictionary WHERE word LIKE ? ESCAPE '!' ORDER BY word=? DESC, frequency, word LIMIT 7",
+            "SELECT word,frequency,tag FROM dictionary WHERE word LIKE ? ESCAPE '!' ORDER BY word=? DESC, frequency, word LIMIT 7",
           )
           .all(prefix + '%', a.text.trim())
-        return { suggestions: rows.map((r) => String(r.word)) }
+        const text = a.text.trim()
+        const first = rows[0]
+        const guesses =
+          first && (first.frequency !== 999999 || first.tag)
+            ? []
+            : corrections(
+                this.dict,
+                text,
+                !!first && String(first.word).toLowerCase() === text.toLowerCase(),
+              )
+        return { suggestions: rows.map((r) => String(r.word)), corrections: guesses }
       }
       case 'lookup': {
         const q = clean(a.text, 160)
@@ -249,7 +260,9 @@ export class Store {
           ? this.cached(this.cacheKey('explain', profileFor(prefs, 'explain')), term)
           : undefined
         if (entry) this.log('lookup', term, entry.translation || entry.definition)
-        return { entry, answer }
+        const guesses =
+          !entry || (entry.frequency === 999999 && !entry.tag) ? corrections(this.dict, q, !!entry) : []
+        return { entry, answer, corrections: guesses }
       }
       case 'save': {
         const { kind, front, back } = a.item
@@ -319,6 +332,7 @@ export type Reply = {
   answer?: string
   cached?: boolean
   suggestions?: string[]
+  corrections?: Correction[]
 }
 export type Bridge = {
   run: (action: Action) => Promise<Reply>
@@ -328,6 +342,7 @@ export type Bridge = {
   listenSelection: (fn: (value: SelectionPayload | null) => void) => () => void
   panel: (action: 'ready' | 'resize' | 'close' | 'detail', id: number, height?: number) => void
   language: () => Promise<Language>
+  resizeQuick: (height: number) => void
   onLanguage: (listener: (language: Language) => void) => () => void
   saveSettings: (
     key?: string,
