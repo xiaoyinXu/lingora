@@ -127,7 +127,7 @@ export function AIPrefs({ info, edit }: { info: AIInfo; edit: (prefs: AISettings
         <Database size={17} />
         <div>
           <b>{t('本地缓存')}</b>
-          <p className="muted">{t('复用相同模型与推理强度的讲解、翻译和语法分析。对话不缓存。')}</p>
+          <p className="muted">{t('复用相同模型与推理强度的讲解、翻译、总结和语法分析。对话不缓存。')}</p>
         </div>
         <div className="grow" />
         <input

@@ -13,8 +13,26 @@ export class DesktopCard {
     private store: Store,
     private speech: MacSpeech,
     private testing: boolean,
+    private refreshWindows: () => void,
   ) {}
 
+  updateDaily() {
+    const pipe = this.child?.stdin
+    if (!pipe?.writable) return
+    const { day, edition, error, browsing, draws } = this.store.daily.state
+    const item = edition?.lessons[0]
+    const payload = {
+      day: edition?.day ?? day,
+      lessons: item ? [item] : [],
+      failed: !!error,
+      browsing,
+      draws,
+      stale: edition?.day !== day,
+      savedWord: !!item && this.store.saved(item.word),
+      savedSentence: !!item && this.store.saved(item.sentence),
+    }
+    pipe.write('daily ' + JSON.stringify(payload) + '\n')
+  }
   setLanguage(language: Language) {
     const pipe = this.child?.stdin
     if (pipe?.writable) pipe.write('language ' + language + '\n')
@@ -38,25 +56,10 @@ export class DesktopCard {
     const executable = app.isPackaged
       ? join(process.resourcesPath, '..', 'Helpers', 'LingoraCard')
       : join(app.getAppPath(), 'out', 'LingoraCard')
-    const json = app.isPackaged
-      ? join(
-          process.resourcesPath,
-          '..',
-          'PlugIns',
-          'LingoraDaily.appex',
-          'Contents',
-          'Resources',
-          'daily.json',
-        )
-      : join(app.getAppPath(), 'src', 'daily.json')
     item.enabled = false
-    const child = spawn(
-      executable,
-      [json, this.store.readLanguage(), ...(this.testing ? ['--test'] : [])],
-      {
-        stdio: ['pipe', 'pipe', 'ignore'],
-      },
-    )
+    const child = spawn(executable, [this.store.readLanguage(), ...(this.testing ? ['--test'] : [])], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
     this.child = child
     const currentItem = () => Menu.getApplicationMenu()?.getMenuItemById('desktopCard') ?? item
     const fail = () => {
@@ -76,6 +79,7 @@ export class DesktopCard {
     child.once('error', fail)
     child.once('exit', fail)
     child.stdin.on('error', fail)
+    this.updateDaily()
     const lines = createInterface({ input: child.stdout })
     lines.on('line', (line) => {
       if (this.child !== child) return
@@ -83,6 +87,23 @@ export class DesktopCard {
         currentItem().enabled = true
         currentItem().checked = true
         this.store.setCardEnabled(true)
+        return
+      }
+      if (line === 'next word' || line === 'next sentence' || line === 'today') {
+        void this.store.daily.change(
+          line === 'today' ? 'today' : line === 'next word' ? 'word' : 'sentence',
+        )
+        return
+      }
+      const bookmark = /^(save|remove) (word|sentence) (.{1,500})$/.exec(line)
+      if (bookmark) {
+        const [, action, part, text] = bookmark
+        void this.store
+          .bookmarkDaily(part === 'word' ? 'word' : 'sentence', text, action === 'save')
+          .then(this.refreshWindows, () => {
+            if (this.child === child && child.stdin.writable) child.stdin.write('bookmark-error\n')
+          })
+          .finally(() => this.updateDaily())
         return
       }
       if (line === 'stop ' + this.reading && this.reading) {

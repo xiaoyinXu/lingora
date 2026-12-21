@@ -2,11 +2,14 @@ import { useLanguage } from './language'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
+  ListCollapse,
+  MessagesSquare,
+  ArrowUp,
   Bookmark,
   BookOpen,
   Check,
   Languages,
-  MousePointer2,
+  GripVertical,
   Sparkles,
   Volume2,
   X,
@@ -14,6 +17,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { api, Busy, CopyText, Icon, request } from './shared'
+import type { Context } from '../desktop/ai'
 import type { Entry } from '../desktop/store'
 import type { SelectionInfo, SelectionPayload, SelectionSettings } from '../desktop/selection'
 
@@ -45,7 +49,7 @@ export function AssistantPrefs({
             onChange={(e) => edit({ ...s, enabled: e.target.checked })}
           />
         </div>
-        <p className="muted">{t('划词只在本机处理。点击 AI 翻译或讲解才会发送所选文本。')}</p>
+        <p className="muted">{t('普通划词只在本机处理。英文单词优先显示离线释义。')}</p>
       </div>
       {s.enabled && (
         <>
@@ -66,7 +70,7 @@ export function AssistantPrefs({
           <p className="muted">
             {
               {
-                smart: t('选中英文单词显示离线释义，选中句子或中文显示工具栏。'),
+                smart: t('划词后可翻译、总结或对话。英文单词还会预览离线释义。'),
                 toolbar: t('选中文字后仅显示工具栏，点击查词可展开释义。'),
                 service: t('选中文字后，在支持的应用中右键 → 服务 → 用语屿查词或翻译。'),
                 shortcut: t('在其他应用中选中文字后按全局查词键。请在「快捷键」中启用该键。'),
@@ -88,6 +92,23 @@ export function AssistantPrefs({
               <span>{s.delay} ms</span>
             </label>
           )}
+          <div className="translatePref">
+            <label className="row">
+              {t('右键或快捷键查词时自动翻译')}
+              <span className="grow" />
+              <input
+                type="checkbox"
+                role="switch"
+                checked={s.autoTranslate}
+                onChange={(e) => edit({ ...s, autoTranslate: e.target.checked })}
+              />
+            </label>
+            <p className="muted">
+              {s.autoTranslate
+                ? t('选中的短语和句子会自动翻译。未命中缓存时将发送给 Codex。')
+                : t('右键和快捷键也会先显示划词菜单。')}
+            </p>
+          </div>
           <label className="row autoSpeak">
             {t('自动朗读查到的单词')}
             <input
@@ -127,70 +148,191 @@ export function AssistantPrefs({
   )
 }
 
+function SelectionChat({ text, visible }: { text: string; visible: boolean }) {
+  const { t, message: localize } = useLanguage()
+  const [history, update] = useState<Context>([])
+  const [draft, change] = useState('')
+  const [pending, send] = useState('')
+  const [error, fail] = useState('')
+  const transcript = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    if (!visible) return
+    const log = transcript.current!
+    log.scrollTop = log.scrollHeight
+    if (!pending) input.current?.focus({ preventScroll: true })
+  }, [history, pending, visible])
+  async function submit() {
+    const question = draft.trim()
+    if (!question || pending) return
+    send(question)
+    change('')
+    fail('')
+    try {
+      const r = await request({ op: 'discuss', text, question, history: history.slice(-6) })
+      update((prev) => [...prev, { source: question, result: r.answer! }])
+    } catch (e) {
+      fail((e as Error).message)
+      change(question)
+    } finally {
+      send('')
+    }
+  }
+  return (
+    <div hidden={!visible} className="selectionChat">
+      <div className="selectedPassage">{text}</div>
+      <div className="selectionThread" ref={transcript} role="log">
+        {history.map(({ source, result }, i) => (
+          <React.Fragment key={i}>
+            <div className="selectionQuestion">{source}</div>
+            <div className="selectionReply">
+              {result}
+              <CopyText text={result} onError={fail} />
+            </div>
+          </React.Fragment>
+        ))}
+        {pending && (
+          <>
+            <div className="selectionQuestion">{pending}</div>
+            <div className="row">
+              <Busy />
+              {t('正在回答…')}
+            </div>
+          </>
+        )}
+      </div>
+      {error && (
+        <div className="helperMessage" role="status">
+          {localize(error)}
+        </div>
+      )}
+      <div className="row selectionCompose">
+        <textarea
+          ref={input}
+          rows={2}
+          value={draft}
+          maxLength={1000}
+          readOnly={!!pending}
+          placeholder={t('针对选中内容提问…')}
+          aria-label={t('针对选中内容提问…')}
+          onChange={(e) => change(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              void submit()
+            }
+          }}
+        />
+        <button
+          aria-label={t('发送')}
+          title={t('发送')}
+          disabled={!draft.trim() || !!pending}
+          onClick={() => void submit()}
+        >
+          <ArrowUp size={17} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+type View = 'menu' | 'lookup' | 'translate' | 'summary' | 'chat'
+type Result = 'explain' | 'translate' | 'summary'
 function SelectionView({ item }: { item: SelectionPayload }) {
   const { language, t, message: localize } = useLanguage()
 
   const { id, text, kind } = item
   const word = kind === 'word'
-  const [expanded, expand] = useState(item.auto)
+  const [view, show] = useState<View>(
+    item.autoTranslate ? 'translate' : item.auto && !item.preview ? 'lookup' : 'menu',
+  )
+  const [lookingUp, setLookingUp] = useState(false)
   const [entry, setEntry] = useState<Entry | undefined>(item.entry)
-  const [answer, respond] = useState('')
-  const [busy, wait] = useState(false)
+  const [answers, setAnswers] = useState<Partial<Record<Result, string>>>({})
+  const [busy, wait] = useState<Partial<Record<Result, boolean>>>({})
+  const [errors, report] = useState<Partial<Record<Result, string>>>({})
+  const started = useRef(false)
   const [saved, save] = useState(item.saved)
   const [editing, edit] = useState(false)
   const [note, write] = useState('')
   const [message, notify] = useState('')
-  const [reading, read] = useState(false)
+  const [reading, read] = useState('')
+  const drag = useRef<{ x: number; y: number; pointer: number } | null>(null)
   const body = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    api.panel('resize', id, body.current!.offsetHeight)
-    const observer = new ResizeObserver(() => api.panel('resize', id, body.current!.offsetHeight))
-    observer.observe(body.current!)
+    const node = body.current!
+    const resize = () => api.panel('resize', id, node.offsetHeight, node.offsetWidth)
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(node)
     return () => observer.disconnect()
   }, [id])
   useEffect(() => {
     if (item.readAloud && entry) void play(text)
   }, [entry])
   const meaning = entry?.translation || entry?.definition
-  const task = word ? 'explain' : kind === 'zh' ? 'en' : 'zh'
+  useEffect(() => {
+    if (!item.autoTranslate || started.current) return
+    started.current = true
+    void ask('translate')
+  }, [item.autoTranslate])
   async function play(value: string) {
     if (reading) {
       api.stopSpeech()
       return
     }
-    read(true)
+    read(value)
     notify('')
     try {
       await api.speak(value)
     } catch {
       notify(t('朗读失败，请检查系统音色。'))
     } finally {
-      read(false)
+      read('')
     }
   }
-  async function lookup() {
-    const r = await request({ op: 'lookup', text })
-    setEntry(r.entry)
-    respond(r.answer || '')
-    expand(true)
-  }
-  async function ask() {
-    wait(true)
+  function select(next: View) {
     notify('')
     edit(false)
+    show(next)
+  }
+  async function lookup() {
+    select('lookup')
+    if (entry || lookingUp) return
+    setLookingUp(true)
     try {
-      const r = await request({ op: 'ai', task, text })
-      respond(r.answer || '')
-      expand(true)
+      const r = await request({ op: 'lookup', text })
+      setEntry(r.entry)
+      if (r.answer) setAnswers((prev) => ({ ...prev, explain: r.answer }))
     } catch (e) {
       notify((e as Error).message)
     } finally {
-      wait(false)
+      setLookingUp(false)
+    }
+  }
+  async function ask(target: Result) {
+    select(target === 'explain' ? 'lookup' : target)
+    if (busy[target] || answers[target]) return
+    const task = target === 'translate' ? (kind === 'zh' ? 'en' : 'zh') : target
+    wait((prev) => ({ ...prev, [target]: true }))
+    report((prev) => ({ ...prev, [target]: '' }))
+    try {
+      const r = await request({ op: 'ai', task, text })
+      setAnswers((prev) => ({ ...prev, [target]: r.answer }))
+    } catch (e) {
+      report((prev) => ({ ...prev, [target]: (e as Error).message }))
+    } finally {
+      wait((prev) => ({ ...prev, [target]: false }))
     }
   }
   async function bookmark() {
-    const front = kind === 'zh' ? answer : text
-    const back = kind === 'zh' ? text : note.trim() || meaning || answer
+    const front = kind === 'zh' ? answers.translate : text
+    const back =
+      kind === 'zh'
+        ? text
+        : view === 'translate'
+          ? answers.translate
+          : note.trim() || meaning || answers.explain
     if (!front) {
       notify(t('请先翻译成英文，再收藏双语句子。'))
       return
@@ -208,11 +350,33 @@ function SelectionView({ item }: { item: SelectionPayload }) {
       notify((e as Error).message)
     }
   }
-  const speak = (
-    <Icon label={reading ? t('停止朗读') : t('朗读')} onClick={() => play(text)}>
-      {reading ? <Square size={14} /> : <Volume2 />}
+  const handle = (
+    <div
+      className="selectionGrip"
+      title={t('拖动浮窗')}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !e.isPrimary) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId }
+      }}
+      onPointerMove={(e) => {
+        const offset = drag.current
+        if (offset?.pointer === e.pointerId && e.buttons & 1)
+          api.movePanel(id, Math.round(e.screenX - offset.x), Math.round(e.screenY - offset.y))
+      }}
+      onLostPointerCapture={() => {
+        drag.current = null
+      }}
+    >
+      <GripVertical size={17} />
+    </div>
+  )
+  const audio = (value: string, label = t('朗读')) => (
+    <Icon label={reading === value ? t('停止朗读') : label} onClick={() => play(value)}>
+      {reading === value ? <Square size={14} /> : <Volume2 />}
     </Icon>
   )
+  const speak = audio(text)
   const star = (
     <Icon
       label={saved ? t('已收藏') : t('加入单词本')}
@@ -227,65 +391,140 @@ function SelectionView({ item }: { item: SelectionPayload }) {
       <X />
     </Icon>
   )
-  const ai = (
-    <button disabled={busy} className="selectionAction" title={t('发送所选文本至 Codex')} onClick={ask}>
-      {busy ? <Busy /> : word ? <Sparkles size={15} /> : <Languages size={16} />}
-      {busy ? t('处理中…') : word ? t('AI 讲解') : kind === 'zh' ? t('AI 中译英') : t('AI 英译中')}
-    </button>
-  )
+  const compact = view === 'menu' && !item.preview && !editing && !message
+  const target = view === 'translate' || view === 'summary' ? view : undefined
+  const error = errors[target ?? 'explain']
   return (
-    <div className="selectionWrap" ref={body}>
+    <div className={'selectionWrap' + (compact ? ' compact' : '')} ref={body}>
       <section className="bubblePanel">
-        {expanded && word ? (
+        <div className="row selectionBar" role="toolbar" aria-label={t('划词菜单')}>
+          {handle}
+          {word && (
+            <Icon
+              label={language === 'en' ? t('查询') : t('查词')}
+              active={view === 'lookup'}
+              onClick={() => void lookup()}
+            >
+              <BookOpen />
+            </Icon>
+          )}
+          <button
+            aria-pressed={view === 'translate'}
+            title={t('发送所选文本至 Codex')}
+            onClick={() => void ask('translate')}
+          >
+            <Languages size={16} />
+            {t('翻译')}
+          </button>
+          <button
+            aria-pressed={view === 'summary'}
+            title={t('发送所选文本至 Codex')}
+            onClick={() => void ask('summary')}
+          >
+            <ListCollapse size={16} />
+            {t('总结')}
+          </button>
+          <button aria-pressed={view === 'chat'} onClick={() => select('chat')}>
+            <MessagesSquare size={16} />
+            {t('对话')}
+          </button>
+          <div className="grow" />
+          {close}
+        </div>
+        {view === 'menu' && item.preview && (
+          <div className="row wordPreview">
+            <button className="sense" onClick={() => void lookup()}>
+              <b>{text}</b> {meaning || t('离线词典中未找到此词。')}
+            </button>
+            {speak}
+            {star}
+          </div>
+        )}
+        {target && (
           <>
-            <div className="row">
+            <div className="selectionPair">
+              <div className="row">
+                <span>{kind === 'zh' ? t('中文') : t('英语')}</span>
+                <div className="grow" />
+                {speak}
+                <CopyText text={text} onError={notify} />
+              </div>
+              <div className="selectionSource">{text}</div>
+            </div>
+            <div className="selectionPair target">
+              {busy[target] ? (
+                <div className="row" role="status">
+                  <Busy />
+                  {target === 'summary' ? t('正在总结…') : t('正在翻译…')}
+                </div>
+              ) : answers[target] ? (
+                <>
+                  <div className="row">
+                    <span>
+                      {target === 'summary' ? t('摘要') : kind === 'zh' ? t('英语') : t('中文')}
+                    </span>
+                    <div className="grow" />
+                    {target === 'translate' && star}
+                    {audio(answers[target], target === 'summary' ? t('朗读') : t('朗读译文'))}
+                    <CopyText text={answers[target]} onError={notify} />
+                  </div>
+                  <div className="selectionAnswer" data-task={target}>
+                    {answers[target]}
+                  </div>
+                </>
+              ) : (
+                error && (
+                  <button className="selectionAction" onClick={() => void ask(target)}>
+                    {t('重试')}
+                  </button>
+                )
+              )}
+            </div>
+          </>
+        )}
+        <SelectionChat text={text} visible={view === 'chat'} />
+        {view === 'lookup' && lookingUp && <Busy />}
+        {view === 'lookup' && !lookingUp && (
+          <>
+            <div className="row wordHeading">
               <strong>{text}</strong>
               <div className="grow" />
               {speak}
               {star}
-              {close}
             </div>
             {entry?.phonetic && <span className="ipa">/{entry.phonetic}/</span>}
             <div className="sense">{meaning || t('离线词典中未找到此词。')}</div>
             <div className="row selectionBottom">
-              {!answer && ai}
+              {!answers.explain && (
+                <button
+                  disabled={busy.explain}
+                  className="selectionAction"
+                  title={t('发送所选文本至 Codex')}
+                  onClick={() => void ask('explain')}
+                >
+                  {busy.explain ? <Busy /> : <Sparkles size={15} />}
+                  {busy.explain ? t('处理中…') : t('AI 讲解')}
+                </button>
+              )}
               <div className="grow" />
               <button onClick={() => api.panel('detail', id)}>
                 {t('打开词典')} <ArrowUpRight size={14} />
               </button>
             </div>
-          </>
-        ) : (
-          <div className="row selectionBar">
-            <div className="miniBrand">
-              <MousePointer2 size={15} />
-              {t('语屿')}
-            </div>
-            {word ? (
-              <button
-                className="selectionAction"
-                onClick={() => lookup().catch((e) => notify(e.message))}
-              >
-                <BookOpen size={16} />
-                {language === 'en' ? t('查询') : t('查词')}
-              </button>
-            ) : (
-              ai
+            {answers.explain && (
+              <div className="selectionAnswer">
+                {answers.explain}
+                <div className="row">
+                  <div className="grow" />
+                  <CopyText text={answers.explain} onError={notify} />
+                </div>
+              </div>
             )}
-            <div className="grow" />
-            {speak}
-            {(kind !== 'zh' || answer) && star}
-            {close}
-          </div>
+          </>
         )}
-        {answer && (
-          <div className="selectionAnswer">
-            {answer}
-            <div className="row">
-              {kind === 'zh' && <button onClick={() => play(answer)}>{t('朗读译文')}</button>}
-              <div className="grow" />
-              <CopyText text={answer} onError={notify} />
-            </div>
+        {error && (target || view === 'lookup') && (
+          <div className="helperMessage" role="alert">
+            {localize(error)}
           </div>
         )}
         {editing && (

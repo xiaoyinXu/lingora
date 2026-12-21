@@ -1,3 +1,4 @@
+import { translationTarget } from '../desktop/translation'
 import { useLanguage } from './language'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -20,7 +21,7 @@ export function Translate({ initial }: { initial: string }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Reply>()
   const [error, setError] = useState('')
-  const target = direction === 'auto' ? (/[\u3400-\u9fff]/.test(text) ? 'en' : 'zh') : direction
+  const target = direction === 'auto' ? translationTarget(text) : direction
   const source = target === 'en' ? t('中文') : t('英语')
   const dest = target === 'en' ? t('英语') : t('中文')
   const [grammar, analyze] = useState(false)

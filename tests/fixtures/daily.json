@@ -1,0 +1,32 @@
+{
+  "day": "2026-12-21",
+  "lessons": [
+    {
+      "word": "slant",
+      "ipa": "slænt",
+      "pos": "n.",
+      "meaning": "倾斜的角度",
+      "example": "I can tell it's December by the slant of the afternoon light.",
+      "sentence": "In winter, the sun reaches all the way to my desk.",
+      "translation": "到了冬天，阳光能一直照到我的书桌上。"
+    },
+    {
+      "word": "tinker",
+      "ipa": "ˈtɪŋkɚ",
+      "pos": "v.",
+      "meaning": "动手修修弄弄",
+      "example": "My dad likes to tinker with old radios at the kitchen table.",
+      "sentence": "Some hobbies are just excuses to take things apart.",
+      "translation": "有些爱好就是给自己找个拆东西的理由。"
+    },
+    {
+      "word": "leeway",
+      "ipa": "ˈliːweɪ",
+      "pos": "n.",
+      "meaning": "可灵活调整的余地",
+      "example": "Do we have any leeway on the delivery date?",
+      "sentence": "A full calendar leaves little room for a good surprise.",
+      "translation": "日程排得太满，惊喜就很难挤进来。"
+    }
+  ]
+}

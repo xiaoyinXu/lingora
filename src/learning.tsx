@@ -8,13 +8,13 @@ import {
   ChevronRight,
   CircleCheck,
   RotateCcw,
+  RefreshCw,
   SunMedium,
   Quote,
   Search,
   X,
 } from 'lucide-react'
-import { useUI, Icon, request, Save, Speak, Empty, Filter, formatTime } from './shared'
-import { daily } from './daily'
+import { useUI, Icon, request, Save, Speak, Empty, Filter, formatTime, Busy } from './shared'
 import type { EventRow, Saved } from '../desktop/store'
 
 export function queue(items: Saved[], now: number) {
@@ -60,10 +60,46 @@ function SearchBar() {
   )
 }
 export function Today() {
-  const { t, language } = useLanguage()
+  const { t, language, message } = useLanguage()
 
   const { data, now, navigate } = useUI()
-  const d = daily(new Date(now))
+  const { edition, error, day, draws, browsing } = data.daily
+  const d = edition?.lessons[0]
+  const pending = edition?.day !== day
+  const refresh = (part: 'word' | 'sentence') => {
+    if (pending) return null
+    const label = t(part === 'word' ? '换一个单词' : '换一句话')
+    if (draws?.[part] === 'loading')
+      return (
+        <span className="icon" role="status" aria-label={label}>
+          <Busy />
+        </span>
+      )
+    const failed = draws?.[part] === 'error'
+    return (
+      <Icon
+        label={failed ? label + ' · ' + t('生成失败，点击重试') : label}
+        onClick={() => window.lingora.changeDaily(part)}
+      >
+        {failed ? <RotateCcw color="#bf531f" /> : <RefreshCw />}
+      </Icon>
+    )
+  }
+  const status = pending && (
+    <div className="row dailyStatus" role="status">
+      {!error && <Busy />}
+      <span>
+        {error ? message(error) : t('Codex 正在生成今日词句…')}
+        {edition && ' · ' + t('上次内容') + ' ' + edition.day}
+      </span>
+      {error && (
+        <button className="soft" onClick={() => window.lingora.retryDaily()}>
+          <RotateCcw size={14} />
+          {t('重试')}
+        </button>
+      )}
+    </div>
+  )
   const due = queue(data.saved, now).length
   const rows = data.events.filter((x) => x.type === 'lookup')
   const recent = rows.filter((e, i) => rows.findIndex((j) => j.source === e.source) === i).slice(0, 5)
@@ -73,6 +109,16 @@ export function Today() {
       <div className="row title">
         <h1>{t('今日学习')}</h1>
         <div className="grow" />
+        {browsing && !pending && (
+          <button
+            className="soft"
+            disabled={Object.values(draws ?? {}).includes('loading')}
+            onClick={() => window.lingora.changeDaily('today')}
+          >
+            <RotateCcw size={14} />
+            {t('回到今日词句')}
+          </button>
+        )}
         <div className="date">
           <CalendarDays size={16} />
           {new Date(now).toLocaleDateString(language, {
@@ -83,20 +129,28 @@ export function Today() {
         </div>
       </div>
       <SearchBar />
+      {d && status}
       <section className="hero">
         <div className="overline">
           <SunMedium size={19} /> {t('每日一词')} {language === 'zh-CN' && <em>WORD OF THE DAY</em>}
         </div>
-        <div className="row word">
-          <button onClick={() => navigate('dict', d.word)}>{d.word}</button>
-          <Speak text={d.word} />
-          <Save front={d.word} back={d.pos + ' ' + d.meaning} kind="word" />
-        </div>
-        <div className="ipa">/{d.ipa}/</div>
-        <div className="meaning">
-          <i>{d.pos}</i> {d.meaning}
-        </div>
-        <div className="example">{d.example}</div>
+        {d ? (
+          <>
+            <div className="row word">
+              <button onClick={() => navigate('dict', d.word)}>{d.word}</button>
+              <Speak text={d.word} />
+              <Save front={d.word} back={d.pos + ' ' + d.meaning} kind="word" />
+              {refresh('word')}
+            </div>
+            <div className="ipa">/{d.ipa}/</div>
+            <div className="meaning">
+              <i>{d.pos}</i> {d.meaning}
+            </div>
+            <div className="example">{d.example}</div>
+          </>
+        ) : (
+          status
+        )}
       </section>
       <div className="duo">
         <section className="panel sentence">
@@ -106,11 +160,18 @@ export function Today() {
               {t('每日一句')}
             </div>
             <div className="grow" />
-            <Speak text={d.sentence} />
-            <Save front={d.sentence} back={d.translation} kind="sentence" />
+            {d && <Speak text={d.sentence} />}
+            {d && <Save front={d.sentence} back={d.translation} kind="sentence" />}
+            {d && refresh('sentence')}
           </div>
-          <div className="phrase">{d.sentence}</div>
-          <div className="translation">{d.translation}</div>
+          {d ? (
+            <>
+              <div className="phrase">{d.sentence}</div>
+              <div className="translation">{d.translation}</div>
+            </>
+          ) : (
+            <p className="muted">{t('生成后，英文句子和中文译文会显示在这里。')}</p>
+          )}
         </section>
         <section className="panel plan">
           <div className="row">
@@ -186,6 +247,8 @@ export function Records({ book = false }: { book?: boolean }) {
     lookup: t('查词'),
     explain: t('AI 讲解'),
     grammar: t('语法分析'),
+    summary: t('摘要'),
+    discuss: t('划词对话'),
     en: t('中译英'),
     zh: t('英译中'),
     review: t('复习'),
@@ -199,6 +262,7 @@ export function Records({ book = false }: { book?: boolean }) {
         all: t('全部'),
         lookup: t('查词'),
         translation: t('翻译'),
+        summary: t('摘要'),
         chat: t('对话'),
         review: t('复习'),
         save: t('收藏'),
@@ -219,7 +283,11 @@ export function Records({ book = false }: { book?: boolean }) {
         (e) =>
           matches(e.source + ' ' + resultText(e)) &&
           (filter === 'all' ||
-            (filter === 'translation' ? ['en', 'zh'].includes(e.type) : filter === e.type)),
+            (filter === 'translation'
+              ? ['en', 'zh'].includes(e.type)
+              : filter === 'chat'
+                ? ['chat', 'discuss'].includes(e.type)
+                : filter === e.type)),
       )
   return (
     <>

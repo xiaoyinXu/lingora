@@ -5,6 +5,8 @@ import {
   excluded,
   selectionDefaults,
   validateSelection,
+  shortcutReadsSelection,
+  shouldTranslate,
   panelBounds,
 } from '../build/selection.js'
 import { Store } from '../build/store.js'
@@ -66,4 +68,44 @@ test('passive lookup does not log data. Preferences persist and invalid settings
   assert.equal(db.readShortcut(), 'Alt+F')
   assert.deepEqual(db.readSelection(), prefs)
   db.close()
+})
+
+test('selection shortcut works with smart and toolbar modes but honors the opt-out', () => {
+  for (const mode of ['smart', 'toolbar', 'shortcut', 'service']) {
+    assert.equal(shortcutReadsSelection({ ...selectionDefaults, mode }), mode !== 'service')
+    assert.equal(shortcutReadsSelection({ ...selectionDefaults, mode, enabled: false }), false)
+  }
+})
+
+test('automatic translation only follows explicit requests for phrases or Chinese', () => {
+  const defaults = { ...selectionDefaults }
+  assert.equal(defaults.autoTranslate, true)
+  for (const trigger of ['gesture', 'hotkey', 'service']) {
+    for (const kind of ['word', 'en', 'zh']) {
+      assert.equal(shouldTranslate(defaults, trigger, kind), trigger !== 'gesture' && kind !== 'word')
+      assert.equal(shouldTranslate({ ...defaults, autoTranslate: false }, trigger, kind), false)
+      assert.equal(shouldTranslate({ ...defaults, enabled: false }, trigger, kind), false)
+    }
+  }
+  assert.equal(shouldTranslate({ ...defaults, mode: 'service' }, 'hotkey', 'zh'), false)
+})
+test('older selection preferences migrate without losing exclusions and accept opt-out', () => {
+  const { autoTranslate, ...legacy } = { ...selectionDefaults, readAloud: true, excluded: 'Private' }
+  assert.deepEqual(validateSelection(legacy), { ...legacy, autoTranslate: true })
+  assert.equal(validateSelection({ ...legacy, autoTranslate: false }).autoTranslate, false)
+  for (const bad of ['true', 0, null])
+    assert.throws(() => validateSelection({ ...legacy, autoTranslate: bad }))
+})
+
+test('a dragged toolbar stays anchored during expansion and fits negative display coordinates', () => {
+  const area = { x: -1440, y: 24, width: 1440, height: 876 }
+  const point = { x: -650, y: 180 }
+  assert.deepEqual(panelBounds(point, area, 70, 212, true), { ...point, width: 212, height: 70 })
+  assert.deepEqual(panelBounds(point, area, 280, 392, true), { ...point, width: 392, height: 280 })
+  assert.deepEqual(panelBounds({ x: -40, y: 800 }, area, 500, 392, true), {
+    x: -400,
+    y: 432,
+    width: 392,
+    height: 460,
+  })
 })

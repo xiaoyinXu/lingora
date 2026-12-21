@@ -4,59 +4,73 @@ import WidgetKit
 
 struct Lesson: TimelineEntry {
     let date: Date
+    var editionDate: Date? = nil
+    var token: UUID?
+    let word, ipa, pos, meaning, example, sentence, translation: String
+}
+
+struct Material: Decodable {
     let word, ipa, pos, meaning, example, sentence, translation: String
 }
 
 struct Schedule: Decodable {
-    let words: [[String]]
-    let phrases: [[String]]
+    let day: String
+    let lessons: [Material]
+    var token: UUID?
+    var failed: Bool? = nil
+    var browsing, stale, savedWord, savedSentence: Bool?
+    var draws: [String: String]?
+
+    static let waiting = Schedule(day: "", lessons: [])
 
     static func load(_ url: URL) throws -> Schedule {
-        let content = try JSONDecoder().decode(Schedule.self, from: Data(contentsOf: url))
-        guard !content.words.isEmpty, !content.phrases.isEmpty,
-              content.words.allSatisfy({ $0.count == 5 }), content.phrases.allSatisfy({ $0.count == 2 })
-        else { throw CocoaError(.fileReadCorruptFile) }
-        return content
+        try JSONDecoder().decode(Schedule.self, from: Data(contentsOf: url))
     }
 
-    func lesson(_ date: Date, timeZone: TimeZone = .current, wordOffset: Int = 0, sentenceOffset: Int = 0) -> Lesson {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 20))!
-        let day = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: date)).day!
-        func index(_ n: Int, _ offset: Int) -> Int { ((day + offset) % n + n) % n }
-        let w = words[index(words.count, wordOffset)]
-        let s = phrases[index(phrases.count, sentenceOffset)]
-        return Lesson(date: date, word: w[0], ipa: w[1], pos: w[2], meaning: w[3],
-                      example: w[4], sentence: s[0], translation: s[1])
+    var date: Date {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return Date() }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(
+            year: parts[0], month: parts[1], day: parts[2], hour: 12)) ?? Date()
     }
 
-    func entries(from now: Date, timeZone: TimeZone = .current) -> [Lesson] {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let today = calendar.startOfDay(for: now)
-        return (0..<8).map { offset in
-            let date = offset == 0 ? now : calendar.date(byAdding: .day, value: offset, to: today)!
-            return lesson(date, timeZone: timeZone)
+    func lesson() -> Lesson {
+        guard let w = lessons.first else {
+            return Lesson(date: date, word: "", ipa: "", pos: "", meaning: "", example: "", sentence: "", translation: "")
         }
+        return Lesson(date: date, token: token, word: w.word, ipa: w.ipa, pos: w.pos, meaning: w.meaning, example: w.example,
+                      sentence: w.sentence, translation: w.translation)
     }
 }
+
+#if !DESKTOP
+import Darwin
 
 struct Provider: TimelineProvider {
-    static let schedule: Schedule = {
-        if let url = Bundle.main.url(forResource: "daily", withExtension: "json"),
-           let schedule = try? Schedule.load(url) { return schedule }
-        return Schedule(words: [["island","ˈaɪlənd","n.","岛屿","We took a boat to the island."]],
-                        phrases: [["Let’s take it one step at a time.", "我们一步一步来吧。"]])
-    }()
-    func placeholder(in context: Context) -> Lesson { Self.schedule.lesson(Date()) }
+    static func current() -> Lesson {
+        // The sandbox's home is the extension container. Only the generated
+        // snapshot in the user's home has a read-only file entitlement.
+        guard let home = getpwuid(getuid())?.pointee.pw_dir else { return Schedule.waiting.lesson() }
+        let url = URL(fileURLWithPath: String(cString: home)).appendingPathComponent(".lingora/daily.json")
+        return ((try? Schedule.load(url)) ?? .waiting).lesson()
+    }
+    func placeholder(in context: Context) -> Lesson { Schedule.waiting.lesson() }
     func getSnapshot(in context: Context, completion: @escaping (Lesson) -> Void) {
-        completion(placeholder(in: context))
+        completion(Self.current())
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<Lesson>) -> Void) {
-        completion(Timeline(entries: Self.schedule.entries(from: Date()), policy: .atEnd))
+        let now = Date()
+        let item = Self.current()
+        let fresh = !item.word.isEmpty && Calendar.current.isDateInToday(item.date)
+        let next = Calendar.current.startOfDay(for: now)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: next)!
+        let refresh = fresh ? tomorrow.addingTimeInterval(60) : now.addingTimeInterval(900)
+        let entry = Lesson(date: now, editionDate: item.date, token: item.token, word: item.word, ipa: item.ipa, pos: item.pos, meaning: item.meaning,
+                           example: item.example, sentence: item.sentence, translation: item.translation)
+        completion(Timeline(entries: [entry], policy: .after(refresh)))
     }
 }
+#endif
 
 struct Sea: View {
     @Environment(\.colorScheme) var scheme
@@ -78,20 +92,33 @@ struct DailyView: View {
         scheme == .dark ? Color.mint : Color(red: 0.08, green: 0.43, blue: 0.36)
     }
 
+    @ViewBuilder
+    private func bookmark(_ part: String) -> some View {
+        if let token = item.token?.uuidString.lowercased(),
+           let link = URL(string: "lingora://bookmark/\(token)/\(part)") {
+            Link(destination: link) {
+                Image(systemName: "bookmark").font(.system(size: small ? 12 : 14))
+                    .foregroundStyle(accent).frame(width: small ? 17 : 24, height: small ? 17 : 24)
+            }.buttonStyle(.plain).accessibilityLabel(part == "word" ? Text("Save word") : Text("Save sentence"))
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: large ? 9 : 4) {
+        VStack(alignment: .leading, spacing: large ? 9 : (small ? 4 : 2)) {
             HStack(spacing: 5) {
                 Image(systemName: "sun.horizon.fill").symbolRenderingMode(.palette)
                     .foregroundStyle(accent, Color.orange).widgetAccentable()
                 Text("Lingora").fontWeight(.semibold)
                 Spacer()
-                Text(item.date, format: .dateTime.month(.twoDigits).day(.twoDigits))
+                Text(item.editionDate ?? item.date, format: .dateTime.month(.twoDigits).day(.twoDigits))
                     .monospacedDigit()
             }.font(.system(size: small ? 11 : 12)).foregroundStyle(accent)
             Spacer(minLength: 0)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(item.word).font(.system(size: large ? 35 : (small ? 22 : 25), weight: .medium, design: .serif))
                 if !small { Text("/\(item.ipa)/").font(.system(size: large ? 14 : 12)).foregroundStyle(.secondary) }
+                Spacer(minLength: 0)
+                bookmark("word")
             }.lineLimit(1).minimumScaleFactor(0.68)
             Text("\(item.pos)  \(item.meaning)").font(.system(size: large ? 16 : (small ? 11 : 13)))
                 .lineLimit(small ? 2 : 1).minimumScaleFactor(0.8)
@@ -104,11 +131,15 @@ struct DailyView: View {
             if large {
                 Label("Sentence of the day", systemImage: "quote.opening").font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
             }
-            Text(item.sentence).font(.system(size: large ? 22 : (small ? 14 : 17), weight: .medium, design: .serif))
-                .lineLimit(large || small ? 3 : 2).minimumScaleFactor(0.75)
+            HStack(alignment: .top, spacing: 3) {
+                Text(item.sentence).font(.system(size: large ? 22 : (small ? 14 : 17), weight: .medium, design: .serif))
+                    .lineLimit(large || small ? 3 : 2).minimumScaleFactor(0.75).layoutPriority(1)
+                Spacer(minLength: 0)
+                bookmark("sentence")
+            }
             if !small {
                 Text(item.translation).font(.system(size: large ? 15 : 13))
-                    .foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
+                    .foregroundStyle(.secondary).lineLimit(large ? 2 : 1).minimumScaleFactor(0.8)
             }
             Spacer(minLength: 0)
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -120,7 +151,13 @@ struct WidgetContent: View {
     let item: Lesson
     @Environment(\.widgetFamily) var family
     var body: some View {
-        DailyView(item: item, family: family).containerBackground(for: .widget) { Sea() }
+        Group {
+            if item.word.isEmpty {
+                Label("Open Lingora to generate today’s lesson", systemImage: "sun.horizon")
+            } else {
+                DailyView(item: item, family: family)
+            }
+        }.containerBackground(for: .widget) { Sea() }
     }
 }
 

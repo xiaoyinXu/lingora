@@ -1,6 +1,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import {
+  readFileSync,
   readdirSync,
   statSync,
   existsSync,
@@ -16,9 +17,11 @@ const packaged = process.argv.includes('--packaged')
 const executablePath = packaged
   ? process.cwd() + '/out/Lingora.app/Contents/MacOS/Lingora'
   : createRequire(import.meta.url)('electron')
+const liveDaily = process.argv.includes('--daily-live')
 const app = await electron.launch({
   executablePath,
-  args: [...(packaged ? [] : ['.']), '--lingora-test'],
+  args: [...(packaged ? [] : ['.']), '--lingora-test', ...(liveDaily ? ['--daily-live'] : [])],
+  env: { ...process.env, LINGORA_TEST_DAILY: readFileSync('tests/fixtures/daily.json', 'utf8') },
   timeout: 18000,
 })
 const profile = await app.evaluate(({ app }) => app.getPath('userData'))
@@ -105,6 +108,57 @@ try {
   }
   await checkLanguage('en')
   assert.equal(await main.locator('h1').textContent(), 'Today')
+  if (liveDaily) {
+    await main.locator('.hero .word, .hero .dailyStatus button').first().waitFor({ timeout: 105000 })
+    const daily = (await state()).daily
+    assert.ok(daily.edition, daily.error)
+  }
+  await main.locator('.hero .word').waitFor()
+  const { token, ...material } = JSON.parse(
+    readFileSync(join(profile, '.lingora', 'daily.json'), 'utf8'),
+  )
+  assert.match(token, /^[0-9a-f-]{36}$/)
+  assert.deepEqual(material, (await state()).daily.edition)
+  assert.equal(await main.locator('.hero .word button').first().textContent(), material.lessons[0].word)
+  assert.equal(await main.locator('.phrase').textContent(), material.lessons[0].sentence)
+  if (liveDaily) {
+    console.log('Live daily generation passed', material.day, material.lessons[0])
+    await shot('daily-generated')
+    if (process.env.LINGORA_PREVIEW_DIR)
+      writeFileSync(
+        join(process.env.LINGORA_PREVIEW_DIR, 'edition.json'),
+        JSON.stringify({ ...material, token }),
+      )
+  }
+  if (liveDaily && process.argv.includes('--draw-live')) {
+    const base = material.lessons[0]
+    let before = base
+    for (const part of ['word', 'sentence']) {
+      await click('New ' + part)
+      let daily
+      for (let i = 0; i < 400; i++) {
+        daily = (await state()).daily
+        if (daily.draws?.[part] === 'error' || daily.edition.lessons[0][part] !== before[part]) break
+        await main.waitForTimeout(250)
+      }
+      assert.deepEqual(daily.draws, {})
+      const next = daily.edition.lessons[0]
+      const other = part === 'word' ? 'sentence' : 'word'
+      assert.equal(next[other], before[other])
+      assert.notEqual(next[part], before[part])
+      before = next
+      console.log('Generated', part, next[part])
+    }
+    if (process.env.LINGORA_PREVIEW_DIR)
+      writeFileSync(
+        join(process.env.LINGORA_PREVIEW_DIR, 'draw.json'),
+        JSON.stringify((await state()).daily.edition),
+      )
+    await shot('daily-draw')
+    await click('Back to today’s pair')
+    await main.locator('.hero .word').getByText(base.word, { exact: true }).waitFor()
+    assert.deepEqual((await state()).daily.edition, material)
+  }
   await shot('today-en')
   await shot('quick-en-ui', quick)
   await openSettings()
@@ -118,9 +172,75 @@ try {
     await main.locator('dialog section').waitFor()
     await shot(file + '-en')
   }
+  await click('Daily English')
+  const prompt = main.locator('#daily-prompt')
+  const getDaily = () => main.evaluate(() => window.lingora.dailySettings())
+  const initialDaily = await getDaily()
+  assert.equal(await prompt.inputValue(), initialDaily.prompt)
+  assert.ok(
+    await main
+      .locator('dialog')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+  )
+  assert.ok(await prompt.evaluate((el) => el.scrollHeight <= el.clientHeight))
+  await shot('daily-settings-en')
   await languageSelect.selectOption('zh-CN')
+  await main.getByText('自定义提示词', { exact: true }).waitFor()
+  assert.ok(await prompt.evaluate((el) => el.scrollHeight <= el.clientHeight))
+  await shot('daily-settings-zh')
+  await prompt.fill('不要保存这条提示词')
   await click('取消')
   await checkLanguage('en')
+  assert.deepEqual(await getDaily(), initialDaily)
+  await openSettings()
+  await click('Daily English')
+  await main.getByLabel('English level').selectOption('C1–C2')
+  await main.getByLabel('Writing style').selectOption('Poetic')
+  await click('Nature')
+  await click('Psychology')
+  const custom = '请用海洋意象表达成长中的放手。\nThe sentence must contain the word “tide”.'
+  await prompt.fill(custom)
+  await click('Speech')
+  await click('Daily English')
+  assert.equal(await prompt.inputValue(), custom)
+  await click('Save')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  const savedDaily = await getDaily()
+  assert.deepEqual(savedDaily, {
+    level: 'C1–C2',
+    style: 'Poetic',
+    topics: ['Philosophy', 'Personal growth', 'Nature'],
+    prompt: custom,
+  })
+  assert.deepEqual((await state()).daily.edition, material)
+  if (liveDaily && process.argv.includes('--custom-live')) {
+    await click('New sentence')
+    for (let i = 0; i < 400; i++) {
+      const { daily } = await state()
+      if (
+        daily.draws?.sentence === 'error' ||
+        daily.edition.lessons[0].sentence !== material.lessons[0].sentence
+      )
+        break
+      await main.waitForTimeout(250)
+    }
+    const next = (await state()).daily.edition.lessons[0]
+    console.log('Custom generation', next.sentence, next.translation)
+    assert.match(next.sentence, /\btide\b/i)
+    assert.equal(next.word, material.lessons[0].word)
+    await shot('daily-custom-live')
+    await click('Back to today’s pair')
+    await main.locator('.phrase').getByText(material.lessons[0].sentence, { exact: true }).waitFor()
+  }
+  await openSettings()
+  await click('Daily English')
+  assert.equal(await prompt.inputValue(), custom)
+  await click('Restore defaults')
+  assert.equal(await prompt.inputValue(), initialDaily.prompt)
+  await click('Save')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  assert.deepEqual(await getDaily(), initialDaily)
+  console.log('Daily preferences, English and Chinese UI, draft, persistence and reset passed')
   for (const name of ['Dictionary', 'Translate', 'AI Tutor', 'Vocabulary', 'Review', 'History']) {
     await nav(name)
     assert.equal(await main.locator('h1').textContent(), name)
@@ -226,7 +346,17 @@ try {
   await compact()
   await main.locator('.shortcut').click()
   await compact()
-  assert.deepEqual(await bounds(), initial)
+  // A second invocation follows the cursor, which can move to a different monitor.
+  const reopened = await bounds()
+  const area = await app.evaluate(
+    ({ screen }) => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+  )
+  assert.deepEqual(reopened, {
+    width: initial.width,
+    height: initial.height,
+    x: Math.round(area.x + (area.width - initial.width) / 2),
+    y: area.y + Math.max(8, Math.min(Math.round(area.height * 0.3), area.height - 480 - 8)),
+  })
   await nav('Dictionary')
   await main.locator('.prompts').getByText('resilient', { exact: true }).waitFor()
   await main.locator('.searchbox input').fill('definately')
@@ -234,6 +364,50 @@ try {
   await main.locator('.detail h2').getByText('definitely', { exact: true }).waitFor()
   console.log('Compact quick lookup, scroll limit, hide reset and retained main history passed')
   await nav('Translate')
+  const mixed = 'Could you review the 需求文档 and share your feedback by Friday?'
+  for (const [line, direction, dest] of [
+    [mixed, 'EN → ZH', 'Chinese'],
+    ['请检查一下这个 API 的 response 是否正常。', 'ZH → EN', 'English'],
+  ]) {
+    await main.locator('.editors textarea').fill(line)
+    assert.equal(await main.locator('.languages b').innerText(), dest)
+    await quickField.fill(line)
+    assert.equal(await quick.locator('.searchbox .primary').innerText(), direction)
+  }
+  await quickField.fill('')
+  await main.locator('.languages select').selectOption('zh')
+  assert.equal(await main.locator('.languages b').innerText(), 'Chinese')
+  await main.locator('.languages select').selectOption('auto')
+  console.log('Mixed directions in Quick Search and Translate, including manual override, passed')
+  if (process.argv.includes('--mixed-live')) {
+    await app.evaluate(
+      ({ ipcMain }, text) =>
+        ipcMain.emit(
+          'lingora-example',
+          {},
+          {
+            kind: 'gesture',
+            text,
+            name: 'Google Chrome',
+            bundle: 'com.google.Chrome',
+            pid: 123456,
+            x: 300,
+            y: 200,
+          },
+        ),
+      mixed,
+    )
+    await panel.getByRole('button', { name: 'Translate', exact: true }).click()
+    await panel.locator('.selectionAnswer,[role=alert]').first().waitFor({ timeout: 100000 })
+    const event = (await state()).events[0]
+    assert.equal(event.type, 'zh', await panel.locator('body').innerText())
+    assert.equal(event.source, mixed)
+    assert.match(event.result, /\p{Script=Han}/u)
+    assert.equal(await panel.locator('.selectionSource').innerText(), mixed)
+    console.log('Mixed selection translated into Chinese:', event.result)
+    await shot('selection-mixed', panel)
+    await panel.getByRole('button', { name: 'Close' }).click()
+  }
   await main.locator('textarea').fill('Keep this draft.')
   await openSettings()
   await languageSelect.selectOption('zh-CN')
@@ -245,6 +419,7 @@ try {
   await main.reload()
   await main.getByRole('heading', { name: '今日学习' }).waitFor()
   await checkLanguage('zh-CN')
+  assert.deepEqual((await state()).daily.edition, material)
   console.log('English defaults, preview, cancel, language sync, menu and drafts passed')
   if (packaged) {
     const card = () =>
@@ -258,6 +433,25 @@ try {
     await toggle()
     for (let i = 0; i < 150 && !(await card()).ready; i++) await main.waitForTimeout(100)
     assert.deepEqual(await card(), { on: true, ready: true })
+    const pair = material.lessons[0]
+    for (const [selector, part] of [
+      ['.hero', 'word'],
+      ['.sentence', 'sentence'],
+    ]) {
+      const saved = (await state()).saved.find((x) => x.front === pair[part])
+      assert.equal(saved.kind, part)
+      assert.equal(saved.back, part === 'word' ? pair.pos + ' ' + pair.meaning : pair.translation)
+      await main.locator(selector + ' button[aria-label="取消收藏"]').click()
+      await main.locator(selector + ' button[aria-label="加入单词本"]').waitFor()
+    }
+    for (const part of ['word', 'sentence']) {
+      const url = 'lingora://bookmark/' + token + '/' + part
+      await app.evaluate(({ app }, url) => app.emit('open-url', { preventDefault() {} }, url), url)
+      const saved = (await state()).saved.find((x) => x.front === pair[part])
+      assert.equal(saved.kind, part)
+      await run({ op: 'remove', id: saved.id })
+    }
+    console.log('Native card bookmarks, main window sync and WidgetKit links passed')
     for (const locale of ['en', 'zh-CN']) {
       await openSettings()
       await languageSelect.selectOption(locale)
@@ -276,11 +470,12 @@ try {
   await quickField.fill('figure out')
   await quickField.press('Enter')
   await quick.locator('.detail .definition').waitFor({ timeout: 4000 })
+  const previousTranslations = (await state()).events.filter((e) => e.type === 'zh').length
   await quickField.fill('A long sentence without punctuation '.repeat(8))
   await quickField.press('Shift+Enter')
   assert.ok((await quickField.inputValue()).includes('\n'))
   assert.ok((await quickField.inputValue()).length > 160)
-  assert.equal((await state()).events.filter((e) => e.type === 'zh').length, 0)
+  assert.equal((await state()).events.filter((e) => e.type === 'zh').length, previousTranslations)
   await quickField.fill('')
   if (process.argv.includes('--quick-live')) {
     async function quickTranslate(text, task) {
@@ -369,7 +564,10 @@ try {
   await openSettings()
   await click('划词助手')
   await main.getByLabel('触发方式').waitFor()
+  const autoTranslate = main.getByRole('switch', { name: '右键或快捷键查词时自动翻译' })
+  assert.ok(await autoTranslate.isChecked())
   await shot('assistant')
+  await autoTranslate.uncheck()
   const selection = await main.evaluate(() => window.lingora.selectionInfo())
   assert.ok(selection.available)
   console.log('Selection integration loaded. AX permission:', selection.trusted)
@@ -380,10 +578,13 @@ try {
   const changed = await main.evaluate(() => window.lingora.selectionInfo())
   assert.equal(changed.prefs.mode, 'toolbar')
   assert.equal(changed.prefs.delay, 400)
+  assert.equal(changed.prefs.autoTranslate, false)
   await openSettings()
   await click('划词助手')
   await main.getByLabel('触发方式').waitFor()
+  assert.ok(!(await autoTranslate.isChecked()))
   await click('恢复默认')
+  assert.ok(await autoTranslate.isChecked())
   await click('保存')
   await main.locator('dialog').waitFor({ state: 'hidden' })
   await openSettings()

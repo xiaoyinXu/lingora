@@ -1,3 +1,5 @@
+import { listenChrome } from './chrome.js'
+import type { DailySettings } from './daily-settings.js'
 import { type Language, type Message, translate } from './language.js'
 import type { AISettings } from './ai-settings.js'
 import { SelectionAssistant } from './assistant.js'
@@ -8,13 +10,14 @@ import {
   globalShortcut,
   ipcMain,
   Menu,
+  powerMonitor,
   session,
   dialog,
   shell,
   screen,
 } from 'electron'
 import { join, dirname } from 'node:path'
-import { mkdtempSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, renameSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { MacSpeech, validate } from './speech.js'
 import { resolvePreferences, type Pronunciation } from './voice.js'
@@ -112,6 +115,16 @@ function toggleQuick() {
   present(quick)
 }
 
+// macOS can deliver a widget link before the learning database is open.
+const widgetQueue: string[] = []
+let openWidget = (url: string) => {
+  if (widgetQueue.length < 8) widgetQueue.push(url)
+}
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  if (url.startsWith('lingora://bookmark/') && url.length < 80) openWidget(url)
+})
+
 if (!testing && !app.requestSingleInstanceLock()) app.quit()
 else
   app.whenReady().then(async () => {
@@ -119,7 +132,11 @@ else
     let file: string
     try {
       file = learningFile(testing ? profileDir : homedir(), profileDir)
-      store = new Store(file, join(root, 'resources/dictionary.db'))
+      const generate =
+        testing && !process.argv.includes('--daily-live')
+          ? async () => process.env.LINGORA_TEST_DAILY || '{}'
+          : undefined
+      store = new Store(file, join(root, 'resources/dictionary.db'), undefined, generate)
     } catch (error) {
       dialog.showErrorBox(
         'Could not open the Lingora database',
@@ -149,12 +166,17 @@ else
         if (event.type === 'mouseDown') assistant.dismiss()
       })
     }
+    function refreshWindows() {
+      if (quitting) return
+      for (const win of [main, quick]) if (!win.isDestroyed()) win.webContents.send('ui', 'refresh')
+    }
     ipcMain.handle('request', async ({ sender }, action: Action) => {
       if (sender !== main.webContents && sender !== quick.webContents && !assistant.isPanel(sender))
         throw Error('未知窗口')
       const result = await store.run(action)
       if (!['state', 'suggest'].includes(action.op)) {
-        for (const win of [main, quick]) win.webContents.send('ui', 'refresh')
+        if (action.op === 'save' || action.op === 'remove') card.updateDaily()
+        refreshWindows()
       }
       return result
     })
@@ -175,6 +197,10 @@ else
       store.readShortcut(),
       (key) => store.writeShortcut(key),
     )
+    ipcMain.handle('daily-settings', ({ sender }) => {
+      if (sender !== main.webContents) throw Error('未知窗口')
+      return store.readDaily()
+    })
     ipcMain.handle('ai-settings', ({ sender }) => {
       if (sender !== main.webContents) throw Error('只能在主窗口查看 AI 设置。')
       return store.aiInfo()
@@ -189,14 +215,18 @@ else
         selection?: SelectionSettings,
         ai?: AISettings,
         language?: Language,
+        dailyPrefs?: DailySettings,
       ) => {
         if (sender !== main.webContents) throw Error('只能在主窗口修改设置。')
         const prefs = voice === undefined ? undefined : validate((await speech.voices()).options, voice)
         const helper = selection === undefined ? undefined : validateSelection(selection)
         const current = shortcut.status()
         if (key === undefined || (key === current.accelerator && current.registered)) {
-          store.savePreferences(undefined, prefs, helper, ai, language)
-        } else shortcut.change(key, (next) => store.savePreferences(next, prefs, helper, ai, language))
+          store.savePreferences(undefined, prefs, helper, ai, language, dailyPrefs)
+        } else
+          shortcut.change(key, (next) =>
+            store.savePreferences(next, prefs, helper, ai, language, dailyPrefs),
+          )
         if (helper || language !== undefined) assistant.configure()
         if (language !== undefined) {
           updateMenu()
@@ -221,7 +251,7 @@ else
           main.webContents.send('ui', 'lookup:' + word)
       }
     })
-    card = new DesktopCard(store, speech, testing)
+    card = new DesktopCard(store, speech, testing, refreshWindows)
     function updateMenu() {
       const language = store.readLanguage()
       const t = (key: Message) => translate(language, key)
@@ -301,14 +331,72 @@ else
       )
     }
     updateMenu()
+    openWidget = (url) => {
+      void store
+        .saveWidgetLink(url)
+        .then((saved) => {
+          if (saved && !quitting) {
+            card.updateDaily()
+            refreshWindows()
+          }
+        })
+        .catch(() => console.warn('Widget bookmark unavailable'))
+    }
+    widgetQueue.splice(0).forEach(openWidget)
+    const daily = store.daily
+    let published: typeof daily.state.edition
+    daily.changed = () => {
+      if (quitting) return
+      const { edition, day } = daily.state
+      if (edition?.day === day && edition !== published) {
+        // Only the generated material, never the user's SQLite database, is visible to WidgetKit.
+        const target = join(dirname(file), 'daily.json')
+        const tmp = target + '.' + process.pid
+        try {
+          const token = store.widgetToken(edition.lessons[0])
+          writeFileSync(tmp, JSON.stringify({ ...edition, token }), { mode: 0o600, flag: 'wx' })
+          renameSync(tmp, target)
+          published = edition
+        } catch {
+          console.warn('Daily widget snapshot unavailable')
+        }
+      }
+      card.updateDaily()
+      if (!main.isDestroyed()) main.webContents.send('ui', 'refresh')
+    }
+    const checkDate = () => void daily.refresh()
+    ipcMain.on('change-daily', ({ sender }, part) => {
+      if (sender === main.webContents && (part === 'word' || part === 'sentence' || part === 'today'))
+        void daily.change(part)
+    })
+    ipcMain.on('retry-daily', ({ sender }) => {
+      if (sender === main.webContents && daily.state.error) void daily.refresh(true)
+    })
+    const timer = setInterval(checkDate, 30000)
+    powerMonitor.on('resume', checkDate)
+    main.on('focus', checkDate)
+    app.once('before-quit', () => {
+      clearInterval(timer)
+      powerMonitor.off('resume', checkDate)
+      daily.stop()
+    })
+    checkDate()
     if (store.cardEnabled()) card.set(Menu.getApplicationMenu()!.getMenuItemById('desktopCard')!, true)
     const page = join(root, 'dist/index.html')
     await Promise.all([main.loadFile(page), quick.loadFile(page, { hash: 'quick' })])
-    present(main)
+    if (app.isPackaged || testing) {
+      const stopChrome = listenChrome(profileDir, (text, passive) =>
+        assistant.lookupChrome(text, passive),
+      )
+      app.once('before-quit', stopChrome)
+    }
+    if (!process.argv.includes('--chrome-selection')) present(main)
     app.on('activate', () => {
       if (!assistant.hasSelection()) present(main)
     })
-    app.on('second-instance', () => present(main))
+    app.on('second-instance', (_, argv) => {
+      if (!argv.includes('--chrome-selection')) present(main)
+    })
   })
 app.on('before-quit', () => {
   quitting = true

@@ -1,3 +1,5 @@
+import { DailyPrefs } from './daily-prefs'
+import { dailyDefaults, type DailySettings } from '../desktop/daily-settings'
 import type { Language } from '../desktop/language'
 import { LanguageContext, useLanguage } from './language'
 import React, { useEffect, useRef, useState } from 'react'
@@ -7,6 +9,7 @@ import { AssistantPrefs } from './selection'
 import { selectionDefaults, type SelectionInfo } from '../desktop/selection'
 import {
   Globe2,
+  Sunrise,
   Sparkles,
   MousePointer2,
   Keyboard,
@@ -49,7 +52,33 @@ function SettingsForm({
 }) {
   const { t, language, message: localize } = useLanguage()
   const languageChanged = language !== originalLanguage
-  const [tab, choose] = useState<'key' | 'voice' | 'selection' | 'ai'>('key')
+  const [tab, choose] = useState<'key' | 'voice' | 'selection' | 'ai' | 'daily'>('key')
+  const [daily, setDaily] = useState<DailySettings>()
+  const [dailyChanged, markDaily] = useState(false)
+  const [dailyError, dailyWarn] = useState('')
+  function editDaily(next: DailySettings) {
+    setDaily(next)
+    markDaily(true)
+    dailyWarn('')
+  }
+  useEffect(() => {
+    if (tab !== 'daily' || daily) return
+    let active = true
+    api
+      .dailySettings()
+      .then((value) => {
+        if (active) {
+          setDaily(value)
+          dailyWarn('')
+        }
+      })
+      .catch(() => {
+        if (active) dailyWarn(t('无法读取每日英语设置，请重试。'))
+      })
+    return () => {
+      active = false
+    }
+  }, [tab, daily])
   const [ai, setAI] = useState<AIInfo>()
   const [aiChanged, markAI] = useState(false)
   const [aiError, aiWarn] = useState('')
@@ -140,12 +169,19 @@ function SettingsForm({
           modified ? assistant?.prefs : undefined,
           aiChanged ? ai?.prefs : undefined,
           languageChanged ? language : undefined,
+          dailyChanged ? daily : undefined,
         ),
         language,
       )
     } catch (e) {
       const message = String(e).split('Error: ').pop()!
-      if (message.includes('AI 设置') || (!changed && aiChanged && !dirty && !modified)) {
+      if (
+        message.includes('每日英语') ||
+        (dailyChanged && !changed && !aiChanged && !dirty && !modified)
+      ) {
+        choose('daily')
+        dailyWarn(localize(message))
+      } else if (message.includes('AI 设置') || (!changed && aiChanged && !dirty && !modified)) {
         choose('ai')
         aiWarn(localize(message))
       } else if (changed) {
@@ -162,7 +198,7 @@ function SettingsForm({
     <dialog
       lang={language}
       ref={ref}
-      className={tab === 'ai' ? 'settings wideSettings' : 'settings'}
+      className={tab === 'ai' || tab === 'daily' ? 'settings wideSettings' : 'settings'}
       aria-labelledby="settings-title"
       onCancel={(e) => {
         e.preventDefault()
@@ -215,8 +251,21 @@ function SettingsForm({
           <Sparkles size={16} />
           {t('AI 设置')}
         </button>
+        <button aria-pressed={tab === 'daily'} onClick={() => choose('daily')}>
+          <Sunrise size={16} />
+          {t('每日英语')}
+        </button>
       </div>
-      {tab === 'ai' ? (
+      {tab === 'daily' ? (
+        <>
+          {daily ? (
+            <DailyPrefs prefs={daily} edit={editDaily} />
+          ) : (
+            !dailyError && <p>{t('正在读取每日英语设置…')}</p>
+          )}
+          {dailyError && <div role="alert">{dailyError}</div>}
+        </>
+      ) : tab === 'ai' ? (
         <>
           {ai ? <AIPrefs info={ai} edit={editAI} /> : !aiError && <p>{t('正在读取本机模型…')}</p>}
           {aiError && <div role="alert">{aiError}</div>}
@@ -323,6 +372,10 @@ function SettingsForm({
           className="plain"
           disabled={pending}
           onClick={() => {
+            if (tab === 'daily') {
+              editDaily(dailyDefaults())
+              return
+            }
             if (tab === 'ai') {
               if (ai) editAI(defaultsAI(ai.models))
               return

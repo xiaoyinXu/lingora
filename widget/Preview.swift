@@ -6,29 +6,16 @@ import AppKit
 struct Preview {
     @MainActor
     static func main() throws {
-        let schedule = try Schedule.load(URL(fileURLWithPath: "src/daily.json"))
-        let date = Date()
-        let lesson = schedule.lesson(date)
-        for zone in ["Asia/Shanghai", "America/New_York", "Pacific/Auckland"] {
-            let tz = TimeZone(identifier: zone)!
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = tz
-            let base = calendar.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 12))!
-            precondition(schedule.lesson(base, timeZone: tz).word == "serendipity")
-            for i in -360...365 {
-                let now = calendar.date(byAdding: .day, value: i, to: base)!
-                let entries = schedule.entries(from: now, timeZone: tz)
-                precondition(entries.count == 8 && entries[0].date == now)
-                for (first, second) in zip(entries, entries.dropFirst()) {
-                    precondition(first.word != second.word && first.sentence != second.sentence)
-                    precondition(calendar.component(.hour, from: second.date) == 0)
-                    precondition(calendar.dateComponents([.day], from: calendar.startOfDay(for: first.date), to: second.date).day == 1)
-                }
-            }
-        }
-        print("Timeline tests passed; today: \(lesson.word) / \(lesson.sentence)")
+        let path = CommandLine.arguments.dropFirst().first ?? "tests/fixtures/daily.json"
+        var schedule = try Schedule.load(URL(fileURLWithPath: path))
+        if schedule.token == nil { schedule.token = UUID() }
+        let lesson = schedule.lesson()
+        precondition(!schedule.lessons.isEmpty)
+        precondition(lesson.word == schedule.lessons[0].word)
+        precondition(lesson.sentence == schedule.lessons[0].sentence)
+        print("Generated lesson snapshot: \(lesson.word) / \(lesson.sentence)")
         try FileManager.default.createDirectory(atPath: "screenshots", withIntermediateDirectories: true)
-        let model = CardModel(schedule, date: date)
+        let model = CardModel(schedule)
         var messages: [String] = []
         model.send = { messages.append($0) }
         func capture(_ name: String, dark: Bool = false) throws {
@@ -56,23 +43,45 @@ struct Preview {
         precondition(model.playing == .sentence)
         try capture("reading")
         model.next(.word)
-        precondition(model.item.word != lesson.word && model.item.sentence == lesson.sentence && model.playing == .sentence)
+        precondition(messages.last == "next word" && model.playing == .sentence)
+        var pending = schedule
+        pending.draws = ["word": "loading"]
+        model.update(pending)
+        model.next(.word)
+        precondition(messages.filter { $0 == "next word" }.count == 1)
         model.next(.sentence)
-        precondition(model.item.sentence != lesson.sentence && model.playing == nil && messages.last == "stop 2")
+        precondition(model.playing == nil && messages.suffix(2) == ["stop 2", "next sentence"])
+        var next = schedule
+        if let second = CommandLine.arguments.dropFirst(2).first {
+            next = try Schedule.load(URL(fileURLWithPath: second))
+            precondition(next.lesson().word != lesson.word && next.lesson().sentence != lesson.sentence)
+        } else if schedule.lessons.count > 1 {
+            next = Schedule(day: schedule.day, lessons: [schedule.lessons[1]])
+        }
+        next.browsing = true
+        model.update(next)
+        model.bookmark(.word)
+        model.bookmark(.sentence)
+        precondition(messages.suffix(2) == ["save word " + model.item.word, "save sentence " + model.item.sentence])
+        next.savedWord = true
+        model.update(next)
         try capture("next")
+        next.savedSentence = true
+        model.update(next)
+        try capture("saved")
+        model.bookmark(.sentence)
+        precondition(messages.last == "remove sentence " + model.item.sentence)
         model.select(.word)
         try capture("word")
         model.select(.sentence)
         try capture("sentence")
         model.today()
+        precondition(messages.last == "today")
+        model.update(schedule)
         precondition(!model.browsing && model.item.word == lesson.word && model.item.sentence == lesson.sentence)
-        for _ in schedule.words { model.next(.word) }
-        for _ in schedule.phrases { model.next(.sentence) }
-        precondition(!model.browsing)
-        model.next(.word)
-        model.refresh(Calendar.current.date(byAdding:.day,value:1,to:date)!)
-        precondition(!model.browsing && model.item.sentence != lesson.sentence)
-        print("Desktop card modes, independent rotation, playback, stop and daily reset passed")
+        model.update(.waiting)
+        precondition(model.item.word.isEmpty)
+        print("Desktop card modes, requests, bookmarks, playback and daily reset passed")
         try testClicks(schedule)
         for family in [WidgetFamily.systemSmall, .systemMedium, .systemLarge] {
             let w: CGFloat = family == .systemSmall ? 170 : 364
@@ -119,8 +128,22 @@ struct Preview {
             }
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
         }
+        var messages: [String] = []
+        model.send = { messages.append($0) }
+        click(270,68)
+        click(270,128)
+        precondition(messages == ["save word " + model.item.word, "save sentence " + model.item.sentence])
+        var saved = schedule
+        saved.browsing = true
+        saved.savedWord = true
+        saved.savedSentence = true
+        model.update(saved)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        click(270,68)
+        click(270,128)
+        precondition(messages.suffix(2) == ["remove word " + model.item.word, "remove sentence " + model.item.sentence])
         click(335,68)
-        precondition(model.wordOffset == 1 && model.sentenceOffset == 0)
+        precondition(messages.last == "next word")
         click(300,68)
         precondition(model.playing == .word)
         click(300,68)
@@ -128,7 +151,7 @@ struct Preview {
         click(302,128)
         precondition(model.playing == .sentence)
         click(335,128)
-        precondition(model.sentenceOffset == 1 && model.playing == nil)
+        precondition(messages.last == "next sentence" && model.playing == nil)
         click(303,24)
         precondition(model.mode == .word)
         click(332,24)
@@ -136,7 +159,7 @@ struct Preview {
         click(273,24)
         precondition(model.mode == .both)
         click(234,24)
-        precondition(!model.browsing)
+        precondition(messages.last == "today")
         print("Native button click tests passed")
     }
 }

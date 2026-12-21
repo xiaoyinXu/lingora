@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Lingora · 语屿",
+  "description": "__MSG_description__",
+  "version": "0.3.0",
+  "default_locale": "en",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlhmXUsnSzMH+eLjvTm4Y0gV5BqxjTcTwnYKWqYP1mDsvLFU1CumhXbVIYM95HGpm3APJhkY2szRx9h95496i0qF+6LbQfYljlOI/d+vv24Vg1WW9z++exfRtEomkfVpKg/QtEDVbtJZfhi+8cmHcQ17GrVo7iIcoelz33IrHR8Q+6HX6mZO24rWlqHY5fcZTzTc5O5eiLSF57k2U5Aupf3RkQMSlrdi4B++xPj6P83nmdJXjBiyQlufNbZ+MPu7EkM3RAQMSjRKByhhxci2Y6MF7INvii2M0/Q332PucH6FMCY1ykr/L9CcIca7nMEMNYvje+SUOd7wZVSgVTpGThwIDAQAB",
+  "permissions": [
+    "contextMenus",
+    "nativeMessaging",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "menu.js"
+  },
+  "action": {
+    "default_title": "Lingora",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "128": "icon.png"
+  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ]
+}

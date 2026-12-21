@@ -5,13 +5,16 @@ import {
   classify,
   excluded,
   panelBounds,
+  shortcutReadsSelection,
+  shouldTranslate,
+  type SelectionTrigger,
   type Point,
   type SelectionPayload,
   type Target,
 } from './selection.js'
 import type { Store } from './store.js'
 
-type Gesture = Point & Target & { kind: 'gesture' | 'hotkey' | 'service'; text?: string; pid: number }
+type Gesture = Point & Target & { kind: SelectionTrigger; text?: string; pid: number }
 type Native = {
   configure(enabled: boolean, watch: boolean, test?: boolean, chinese?: boolean): void
   front(): string
@@ -24,9 +27,11 @@ type NativeEvent = Gesture | { kind: 'dismiss' } | { kind: 'result'; text: strin
 export class SelectionAssistant {
   private native?: Native
   private panel: BrowserWindow
+  private moved?: Point
   private position: Point = { x: 0, y: 0 }
   private serial = 0
   private active?: SelectionPayload
+  private trigger?: SelectionTrigger
   private pending?: Gesture
   private timer?: NodeJS.Timeout
   private polling?: NodeJS.Timeout
@@ -93,31 +98,51 @@ export class SelectionAssistant {
       this.refreshPermission()
       return { prefs: this.prefs, trusted: this.trusted(), available: !!this.native }
     })
-    ipcMain.on('selection-panel', ({ sender }, action: string, id: number, height?: number) => {
-      if (sender !== this.panel.webContents) return
-      if (action === 'ready') {
-        this.ready = true
-        this.publish()
-        return
-      }
-      if (!this.active || this.active.id !== id) return
-      if (action === 'resize' && height && Number.isFinite(height)) {
-        this.panel.setBounds(
-          panelBounds(this.position, screen.getDisplayNearestPoint(this.position).workArea, height),
-        )
-        if (!testing && !this.panel.isVisible()) this.panel.showInactive()
-      }
-      if (action === 'close') this.dismiss()
-      if (action === 'detail') {
-        const { text, kind } = this.active
-        this.dismiss()
-        if (!testing) {
-          main.show()
-          main.focus()
-        }
-        main.webContents.send('ui', (kind === 'word' ? 'lookup:' : 'translate:') + text)
-      }
+    ipcMain.on('selection-move', ({ sender }, id: number, x: number, y: number) => {
+      if (sender !== this.panel.webContents || !this.active || this.active.id !== id) return
+      if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return
+      const { width, height } = this.panel.getBounds()
+      const area = screen.getDisplayMatching({ x, y, width, height }).workArea
+      this.moved = panelBounds({ x, y }, area, height, width, true)
+      this.panel.setPosition(this.moved.x, this.moved.y)
     })
+    ipcMain.on(
+      'selection-panel',
+      ({ sender }, action: string, id: number, height?: number, width = 392) => {
+        if (sender !== this.panel.webContents) return
+        if (action === 'ready') {
+          this.ready = true
+          this.publish()
+          return
+        }
+        if (!this.active || this.active.id !== id) return
+        if (action === 'resize' && height && Number.isFinite(height) && Number.isFinite(width)) {
+          const display = this.moved
+            ? screen.getDisplayMatching(this.panel.getBounds())
+            : screen.getDisplayNearestPoint(this.position)
+          const bounds = panelBounds(
+            this.moved ?? this.position,
+            display.workArea,
+            height,
+            width,
+            !!this.moved,
+          )
+          if (this.moved) this.moved = bounds
+          this.panel.setBounds(bounds)
+          if (!testing && !this.panel.isVisible()) this.panel.showInactive()
+        }
+        if (action === 'close') this.dismiss()
+        if (action === 'detail') {
+          const { text, kind } = this.active
+          this.dismiss()
+          if (!testing) {
+            main.show()
+            main.focus()
+          }
+          main.webContents.send('ui', (kind === 'word' ? 'lookup:' : 'translate:') + text)
+        }
+      },
+    )
     // Only active in the isolated offscreen test profile, never connected to system selections.
     if (testing)
       ipcMain.on('lingora-example', (_event, example: Gesture) => {
@@ -182,18 +207,43 @@ export class SelectionAssistant {
       }, 65)
     }
   }
+  lookupChrome(text: string, passive: boolean) {
+    const source = { name: 'Google Chrome', bundle: 'com.google.Chrome' }
+    if (!this.prefs.enabled || excluded(source, this.prefs)) return false
+    if (passive) {
+      if (!['smart', 'toolbar'].includes(this.prefs.mode)) return false
+      if (!this.testing && this.native && JSON.parse(this.native.front()).bundle !== source.bundle)
+        return false
+      // Both Chrome and Accessibility may report the same mouse-up.
+      if (this.active?.text === text || (this.active && this.trigger !== 'gesture')) return true
+      this.native?.poll()
+      this.receive({ ...source, ...screen.getCursorScreenPoint(), kind: 'gesture', text, pid: 0 })
+      return true
+    }
+    this.dismiss()
+    // The native monitor may still have the right mouse-down queued.
+    this.native?.poll()
+    this.show(text, { ...screen.getCursorScreenPoint(), kind: 'service' })
+    return !!this.active
+  }
   invokeShortcut(fallback: () => void) {
-    if (this.active) {
+    // Re-read the selection before sending it. Keyboard navigation may have
+    // changed it since the passive toolbar appeared.
+    if (
+      this.active &&
+      this.trigger === 'gesture' &&
+      shouldTranslate(this.prefs, 'hotkey', this.active.kind)
+    ) {
+      this.dismiss()
+    } else if (this.active) {
+      if (this.active.kind === 'word' && !this.active.auto) {
+        this.show(this.active.text, { ...this.position, kind: 'hotkey' })
+        return
+      }
       this.dismiss()
       return
     }
-    if (
-      this.testing ||
-      !this.native ||
-      !this.prefs.enabled ||
-      this.prefs.mode !== 'shortcut' ||
-      !this.trusted()
-    ) {
+    if (this.testing || !this.native || !shortcutReadsSelection(this.prefs) || !this.trusted()) {
       fallback()
       return
     }
@@ -228,7 +278,7 @@ export class SelectionAssistant {
     if (event.kind === 'gesture') this.timer = setTimeout(run, this.prefs.delay)
     else run()
   }
-  private show(raw: string, event: Gesture) {
+  private show(raw: string, event: Point & Pick<Gesture, 'kind'>) {
     const selection = classify(raw)
     if (!selection) {
       this.fallback?.()
@@ -237,11 +287,15 @@ export class SelectionAssistant {
     const { text, kind } = selection
     const auto = kind === 'word' && (this.prefs.mode !== 'toolbar' || event.kind !== 'gesture')
     const entry = auto ? this.store.peek(text) : undefined
+    this.moved = undefined
     this.position = { x: event.x, y: event.y }
+    this.trigger = event.kind
     this.active = {
       ...selection,
       id: ++this.serial,
       auto,
+      preview: auto && event.kind === 'gesture',
+      autoTranslate: shouldTranslate(this.prefs, event.kind, kind),
       entry,
       readAloud: this.prefs.readAloud,
       saved: this.store.saved(text),

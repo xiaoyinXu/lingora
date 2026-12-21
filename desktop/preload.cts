@@ -3,8 +3,11 @@ import type { Bridge } from './store.js'
 const api: Bridge = {
   run: (action) => ipcRenderer.invoke('request', action),
   pronunciation: () => ipcRenderer.invoke('pronunciation'),
+  dailySettings: () => ipcRenderer.invoke('daily-settings'),
   aiSettings: () => ipcRenderer.invoke('ai-settings'),
   language: () => ipcRenderer.invoke('language'),
+  changeDaily: (part) => ipcRenderer.send('change-daily', part),
+  retryDaily: () => ipcRenderer.send('retry-daily'),
   resizeQuick: (height) => ipcRenderer.send('quick-height', height),
   onLanguage: (fn) => {
     const handle = (_: unknown, next: Parameters<typeof fn>[0]) => fn(next)
@@ -13,10 +16,11 @@ const api: Bridge = {
       ipcRenderer.off('language', handle)
     }
   },
-  saveSettings: (key, voice, selection, ai, language) =>
-    ipcRenderer.invoke('save-settings', key, voice, selection, ai, language),
+  saveSettings: (key, voice, selection, ai, language, daily) =>
+    ipcRenderer.invoke('save-settings', key, voice, selection, ai, language, daily),
   selectionInfo: (open) => ipcRenderer.invoke('selection-info', open),
-  panel: (action, id, height) => ipcRenderer.send('selection-panel', action, id, height),
+  panel: (action, id, height, width) => ipcRenderer.send('selection-panel', action, id, height, width),
+  movePanel: (id, x, y) => ipcRenderer.send('selection-move', id, x, y),
   listenSelection: (fn) => {
     const handler = (_: unknown, value: Parameters<typeof fn>[0]) => fn(value)
     ipcRenderer.on('selection', handler)

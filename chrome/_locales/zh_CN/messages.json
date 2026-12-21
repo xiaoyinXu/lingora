@@ -1,0 +1,44 @@
+{
+  "lookup": {
+    "message": "用语屿查词或翻译"
+  },
+  "description": {
+    "message": "在 Mac 上查看所选文字的释义或翻译。"
+  },
+  "disabled": {
+    "message": "请在语屿中开启划词助手，检查 Chrome 是否被排除。"
+  },
+  "invalid": {
+    "message": "请选择不超过 5,000 字符的英文或中文。"
+  },
+  "offline": {
+    "message": "无法连接语屿，请检查本机的 Chrome 集成。"
+  },
+  "title": {
+    "message": "选中即弹出"
+  },
+  "help": {
+    "message": "双击单词或选中文字，即可翻译、总结或对话。"
+  },
+  "privacy": {
+    "message": "选中文字仅在本机处理，使用 AI 时才发送。跳过密码框和可编辑区域。"
+  },
+  "failed": {
+    "message": "启用失败，请检查网站权限并刷新网页。"
+  },
+  "enable": {
+    "message": "在本站开启"
+  },
+  "disable": {
+    "message": "在本站关闭"
+  },
+  "enableAll": {
+    "message": "在所有网站开启"
+  },
+  "disableAll": {
+    "message": "在所有网站关闭"
+  },
+  "denied": {
+    "message": "未获得授权。你也可以只在当前网站开启。"
+  }
+}

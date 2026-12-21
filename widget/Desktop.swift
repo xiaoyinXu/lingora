@@ -8,7 +8,8 @@ final class DesktopController: NSObject, NSApplicationDelegate {
     let model: CardModel
     let hidden: Bool
     var panel: DesktopPanel!
-    var timer: Timer?
+    private var started = false
+    private var testingBookmarks = false
 
     init(schedule: Schedule, hidden: Bool) {
         self.model = CardModel(schedule)
@@ -32,16 +33,29 @@ final class DesktopController: NSObject, NSApplicationDelegate {
         model.send = { line in FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
         panel.contentView = CardHost(rootView: CardView(model: model))
         if !hidden { panel.orderFrontRegardless() }
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
-        }
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
-            name: NSWorkspace.didWakeNotification, object: nil)
-        // The isolated Electron test profile synthesizes to temporary files.
-        if hidden { model.speak(.word) } else { model.send("ready") }
         // Lingora owns the pipe. Exit when its process exits, even after a crash.
         DispatchQueue.global().async {
             while let line = readLine() {
+                if line.hasPrefix("daily "),
+                   let schedule = try? JSONDecoder().decode(Schedule.self, from: Data(line.dropFirst(6).utf8)) {
+                    DispatchQueue.main.async {
+                        self.model.update(schedule)
+                        if self.testingBookmarks && schedule.savedWord == true && schedule.savedSentence == true {
+                            self.testingBookmarks = false
+                            self.model.send("ready")
+                        }
+                        if !self.started {
+                            if self.hidden && schedule.lessons.isEmpty { return }
+                            self.started = true
+                            if self.hidden { self.model.speak(.word) } else { self.model.send("ready") }
+                        }
+                    }
+                    continue
+                }
+                if line == "bookmark-error" {
+                    DispatchQueue.main.async { self.model.bookmarkError = true }
+                    continue
+                }
                 let fields = line.split(separator: " ")
                 if line == "language zh-CN" || line == "language en" {
                     DispatchQueue.main.async { self.model.chinese = line == "language zh-CN" }
@@ -54,7 +68,15 @@ final class DesktopController: NSObject, NSApplicationDelegate {
                     if self.hidden {
                         if !success { NSApp.terminate(nil) }
                         else if id == 1 { self.model.speak(.sentence) }
-                        else { self.model.send("ready") }
+                        else {
+                            self.testingBookmarks = true
+                            if !self.model.saved(.word) { self.model.bookmark(.word) }
+                            if !self.model.saved(.sentence) { self.model.bookmark(.sentence) }
+                            if self.model.saved(.word) && self.model.saved(.sentence) {
+                                self.testingBookmarks = false
+                                self.model.send("ready")
+                            }
+                        }
                     }
                 }
             }
@@ -62,17 +84,13 @@ final class DesktopController: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func refresh() {
-        model.refresh(Date())
-    }
 }
 
 @main
 struct Desktop {
     @MainActor
     static func main() throws {
-        let schedule = try Schedule.load(URL(fileURLWithPath: CommandLine.arguments[1]))
-        let delegate = DesktopController(schedule: schedule, hidden: CommandLine.arguments.contains("--test"))
+        let delegate = DesktopController(schedule: .waiting, hidden: CommandLine.arguments.contains("--test"))
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.delegate = delegate

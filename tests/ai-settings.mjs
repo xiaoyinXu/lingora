@@ -134,3 +134,45 @@ echo '{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"
     assert.ok(args.includes('--ignore-user-config') && args.includes('--ephemeral'))
   }
 })
+
+test('selection summaries cache separately and passage discussions stay isolated from the tutor', async (t) => {
+  const dir = temporary(t)
+  const calls = []
+  const store = new Store(
+    join(dir, 'isolated.db'),
+    'resources/dictionary.db',
+    async (task, text, history, profile, passage) => {
+      calls.push({ task, text, history, profile, passage })
+      return 'reply-' + calls.length
+    },
+  )
+  t.after(() => store.close())
+  const text = 'Meaning is shaped by context.'
+  const summary = { op: 'ai', task: 'summary', text }
+  assert.equal((await store.run(summary)).cached, false)
+  assert.equal(calls.at(-1).task, 'summary')
+  assert.equal(sceneFor('summary'), 'explain')
+  assert.equal((await store.run(summary)).cached, true)
+  assert.equal((await store.run({ ...summary, task: 'zh' })).cached, false)
+  await store.run({ op: 'ai', task: 'chat', text: 'Private tutor message' })
+  const question = 'What does it mean?'
+  const ask = { op: 'discuss', text, question, history: [] }
+  await store.run(ask)
+  assert.deepEqual(calls.at(-1), {
+    task: 'discuss',
+    text: question,
+    history: [],
+    profile: profileFor(prefs, 'chat'),
+    passage: text,
+  })
+  const history = Array.from({ length: 8 }, (_, i) => ({ source: 'Q' + i, result: 'A' + i }))
+  await store.run({ ...ask, history })
+  assert.deepEqual(calls.at(-1).history, history.slice(-6))
+  assert.equal(store.state().chat.length, 1)
+  assert.equal(store.state().events[0].type, 'discuss')
+  await assert.rejects(store.run({ ...ask, question: ' ' }))
+  await assert.rejects(store.run({ ...ask, text: 'x'.repeat(5001) }))
+  await assert.rejects(store.run({ ...ask, history: [null] }))
+  await assert.rejects(store.run({ ...summary, task: 'discuss' }))
+  assert.equal(calls.length, 5)
+})

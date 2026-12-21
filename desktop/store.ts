@@ -1,3 +1,6 @@
+import { dailyDefaults, validateDaily, type DailySettings } from './daily-settings.js'
+import { randomUUID } from 'node:crypto'
+import { Daily, type Lesson, type Part, type generateDaily } from './daily.js'
 import { validLanguage, defaultLanguage, type Language } from './language.js'
 import {
   selectionDefaults,
@@ -20,7 +23,7 @@ import {
   type Profile,
 } from './ai-settings.js'
 import { catalog } from './models.js'
-import { ask, sceneFor, type Task } from './ai.js'
+import { ask, sceneFor, type Task, type Context } from './ai.js'
 
 export type Entry = {
   word: string
@@ -44,7 +47,8 @@ export type Action =
   | { op: 'save'; item: Item }
   | { op: 'remove'; id: number }
   | { op: 'grade'; id: number; grade: Grade }
-  | { op: 'ai'; task: Task; text: string }
+  | { op: 'ai'; task: Exclude<Task, 'discuss'>; text: string }
+  | { op: 'discuss'; text: string; question: string; history: Context }
   | { op: 'state' | 'resetChat' }
 
 const scheduler = fsrs({ enable_fuzz: false })
@@ -56,16 +60,26 @@ function clean(value: string, limit = 5000) {
 
 export class Store {
   private db: DatabaseSync
+  readonly daily: Daily
   private dict: DatabaseSync
   constructor(
     file: string,
     dictionary: string,
     private provider = ask,
+    generate?: typeof generateDaily,
   ) {
     this.dict = new DatabaseSync(dictionary, { readOnly: true })
     this.db = new DatabaseSync(file)
+    this.daily = new Daily(
+      this.db,
+      () => this.readAI().base,
+      generate,
+      undefined,
+      () => this.readDaily(),
+    )
     this.db.exec(`
       PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS widget_links (token TEXT PRIMARY KEY, lesson TEXT UNIQUE NOT NULL);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS cards (
         id INTEGER PRIMARY KEY, front TEXT COLLATE NOCASE UNIQUE, back TEXT, kind TEXT,
@@ -123,6 +137,17 @@ export class Store {
     }
     return { ...selectionDefaults }
   }
+  readDaily(): DailySettings {
+    const raw = this.db.prepare("SELECT value FROM settings WHERE key='daily'").get()?.value
+    if (typeof raw === 'string') {
+      try {
+        return validateDaily(JSON.parse(raw))
+      } catch {
+        // Ignore invalid preferences after migration or a manual edit.
+      }
+    }
+    return dailyDefaults()
+  }
   private aiDefaults?: AISettings
   readAI(): AISettings {
     const raw = this.db.prepare("SELECT value FROM settings WHERE key='ai'").get()?.value
@@ -141,6 +166,40 @@ export class Store {
   saved(text: string) {
     return !!this.db.prepare('SELECT 1 FROM cards WHERE front=?').get(text)
   }
+  // WidgetKit may still display an older snapshot. A link can only add
+  // material previously published by Lingora, never supply text or remove it.
+  widgetToken(item: Lesson) {
+    const payload = JSON.stringify(item)
+    const row = this.db.prepare('SELECT token FROM widget_links WHERE lesson=?').get(payload)
+    if (row) return String(row.token)
+    const token = randomUUID()
+    this.db.prepare('INSERT INTO widget_links(token,lesson) VALUES(?,?)').run(token, payload)
+    this.db.exec(
+      'DELETE FROM widget_links WHERE rowid NOT IN (SELECT rowid FROM widget_links ORDER BY rowid DESC LIMIT 128)',
+    )
+    return token
+  }
+  async saveWidgetLink(url: string) {
+    const match = /^lingora:\/\/bookmark\/([a-f0-9-]{36})\/(word|sentence)$/.exec(url)
+    if (!match) return false
+    const row = this.db.prepare('SELECT lesson FROM widget_links WHERE token=?').get(match[1])
+    if (!row) return false
+    await this.savePart(match[2] === 'word' ? 'word' : 'sentence', JSON.parse(String(row.lesson)))
+    return true
+  }
+  private async savePart(part: Part, item: Lesson) {
+    const back = part === 'word' ? item.pos + ' ' + item.meaning : item.translation
+    await this.run({ op: 'save', item: { kind: part, front: item[part], back } })
+  }
+  async bookmarkDaily(part: Part, front: string, save: boolean) {
+    const item = this.daily.state.edition?.lessons[0]
+    if (!item || item[part] !== front) return
+    if (save) await this.savePart(part, item)
+    else {
+      const row = this.db.prepare('SELECT id FROM cards WHERE front=?').get(front)
+      if (row) await this.run({ op: 'remove', id: Number(row.id) })
+    }
+  }
   peek(text: string) {
     return this.dict
       .prepare(
@@ -154,6 +213,7 @@ export class Store {
     selection?: SelectionSettings,
     ai?: AISettings,
     language?: Language,
+    daily?: DailySettings,
   ) {
     this.atomic(() => {
       if (key !== undefined) this.writeShortcut(key)
@@ -162,6 +222,10 @@ export class Store {
         if (!validLanguage(language)) throw Error('语言选项无效。')
         this.db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('language',?)").run(language)
       }
+      if (daily !== undefined)
+        this.db
+          .prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('daily',?)")
+          .run(JSON.stringify(validateDaily(daily)))
       if (ai !== undefined)
         this.db
           .prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('ai',?)")
@@ -176,6 +240,7 @@ export class Store {
     this.db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('quickShortcut',?)").run(key)
   }
   close() {
+    this.daily.stop()
     this.db.close()
     this.dict.close()
   }
@@ -196,6 +261,7 @@ export class Store {
   state() {
     const midnight = new Date().setHours(0, 0, 0, 0)
     return {
+      daily: this.daily.state,
       saved: this.db
         .prepare('SELECT id,front,back,kind,due FROM cards ORDER BY id DESC')
         .all() as Saved[],
@@ -301,9 +367,23 @@ export class Store {
       case 'resetChat':
         this.db.exec('UPDATE conversation SET start=(SELECT coalesce(max(id),0) FROM events)')
         break
+      case 'discuss': {
+        const passage = clean(a.text)
+        const question = clean(a.question, 1000)
+        if (!Array.isArray(a.history)) throw Error('请检查输入长度。')
+        const history = a.history.slice(-6).map((turn) => ({
+          source: clean(turn?.source, 1000),
+          result: clean(turn?.result, 20000),
+        }))
+        const profile = profileFor(this.readAI(), sceneFor('discuss'))
+        const answer = await this.provider('discuss', question, history, profile, passage)
+        this.log('discuss', passage + '\n\n' + question, answer)
+        return { answer }
+      }
       case 'ai': {
         const { task } = a
-        if (!['en', 'zh', 'explain', 'chat', 'grammar'].includes(task)) throw Error('不支持的任务')
+        if (!['en', 'zh', 'explain', 'chat', 'grammar', 'summary'].includes(task))
+          throw Error('不支持的任务')
         const text = clean(a.text, task === 'explain' ? 160 : 5000)
         const prefs = this.readAI()
         const profile = profileFor(prefs, sceneFor(task))
@@ -340,8 +420,17 @@ export type Bridge = {
   pronunciation: () => Promise<VoiceSettings>
   selectionInfo: (open?: boolean) => Promise<SelectionInfo>
   listenSelection: (fn: (value: SelectionPayload | null) => void) => () => void
-  panel: (action: 'ready' | 'resize' | 'close' | 'detail', id: number, height?: number) => void
+  panel: (
+    action: 'ready' | 'resize' | 'close' | 'detail',
+    id: number,
+    height?: number,
+    width?: number,
+  ) => void
+  movePanel: (id: number, x: number, y: number) => void
   language: () => Promise<Language>
+  dailySettings: () => Promise<DailySettings>
+  retryDaily: () => void
+  changeDaily: (part: Part | 'today') => void
   resizeQuick: (height: number) => void
   onLanguage: (listener: (language: Language) => void) => () => void
   saveSettings: (
@@ -350,6 +439,7 @@ export type Bridge = {
     selection?: SelectionSettings,
     ai?: AISettings,
     language?: Language,
+    daily?: DailySettings,
   ) => Promise<Shortcut>
   speak: (text: string, preview?: Pronunciation) => Promise<void>
   stopSpeech: () => void

@@ -1,0 +1,44 @@
+{
+  "lookup": {
+    "message": "Look up with Lingora"
+  },
+  "description": {
+    "message": "Look up selected text on your Mac."
+  },
+  "disabled": {
+    "message": "Enable Selection in Lingora and check excluded apps."
+  },
+  "invalid": {
+    "message": "Select up to 5,000 characters of English or Chinese."
+  },
+  "offline": {
+    "message": "Cannot reach Lingora. Check the Chrome integration on your Mac."
+  },
+  "title": {
+    "message": "Show on selection"
+  },
+  "help": {
+    "message": "Double-click a word or select text to translate, summarize or chat."
+  },
+  "privacy": {
+    "message": "Selections stay local until you use AI. Passwords and editable fields are skipped."
+  },
+  "failed": {
+    "message": "Could not enable selection. Check site access and reload the page."
+  },
+  "enable": {
+    "message": "Turn on here"
+  },
+  "disable": {
+    "message": "Turn off here"
+  },
+  "enableAll": {
+    "message": "Turn on for all sites"
+  },
+  "disableAll": {
+    "message": "Turn off everywhere"
+  },
+  "denied": {
+    "message": "Permission was not granted. You can also enable one site at a time."
+  }
+}

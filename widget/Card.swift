@@ -33,24 +33,33 @@ enum Part: String {
 
 @MainActor
 final class CardModel: ObservableObject {
-    let schedule: Schedule
+    @Published private(set) var schedule: Schedule
     @Published var chinese = false
-    @Published private(set) var date: Date
+    var date: Date { schedule.date }
     @Published private(set) var mode: CardMode = .both
-    @Published private(set) var wordOffset = 0
-    @Published private(set) var sentenceOffset = 0
+    @Published var bookmarkError = false
     @Published private(set) var playing: Part?
     @Published private(set) var failed = false
     private var serial = 0
     var send: (String) -> Void = { _ in }
 
-    init(_ schedule: Schedule, date: Date = Date()) {
+    init(_ schedule: Schedule) {
         self.schedule = schedule
-        self.date = date
     }
 
-    var item: Lesson { schedule.lesson(date, wordOffset: wordOffset, sentenceOffset: sentenceOffset) }
-    var browsing: Bool { wordOffset != 0 || sentenceOffset != 0 }
+    var item: Lesson { schedule.lesson() }
+    var browsing: Bool { schedule.browsing == true && schedule.stale != true }
+    var busy: Bool { schedule.draws?.values.contains("loading") == true }
+
+    func saved(_ part: Part) -> Bool {
+        (part == .word ? schedule.savedWord : schedule.savedSentence) == true
+    }
+    func bookmark(_ part: Part) {
+        guard !schedule.lessons.isEmpty else { return }
+        bookmarkError = false
+        let text = part == .word ? item.word : item.sentence
+        send((saved(part) ? "remove " : "save ") + part.rawValue + " " + text)
+    }
 
     func select(_ mode: CardMode) {
         if mode != self.mode { stop() }
@@ -58,24 +67,25 @@ final class CardModel: ObservableObject {
     }
 
     func next(_ part: Part) {
+        guard !schedule.lessons.isEmpty, schedule.stale != true,
+              schedule.draws?[part.rawValue] != "loading" else { return }
         if playing == part { stop() }
         failed = false
-        switch part {
-        case .word: wordOffset = (wordOffset + 1) % schedule.words.count
-        case .sentence: sentenceOffset = (sentenceOffset + 1) % schedule.phrases.count
-        }
+        bookmarkError = false
+        send("next " + part.rawValue)
     }
 
     func today() {
+        guard !busy else { return }
         stop()
-        wordOffset = 0
-        sentenceOffset = 0
+        send("today")
     }
 
-    func refresh(_ now: Date) {
-        guard !Calendar.current.isDate(date, inSameDayAs: now) else { return }
-        date = now
-        today()
+    func update(_ newSchedule: Schedule) {
+        let next = newSchedule.lesson()
+        if (playing == .word && next.word != item.word) ||
+           (playing == .sentence && next.sentence != item.sentence) { stop() }
+        schedule = newSchedule
     }
 
     func stop() {
@@ -86,6 +96,7 @@ final class CardModel: ObservableObject {
     }
 
     func speak(_ part: Part) {
+        guard !schedule.lessons.isEmpty else { return }
         if playing == part { stop(); return }
         failed = false
         serial += 1
@@ -118,10 +129,12 @@ struct CardView: View {
             Text(model.date, format: .dateTime.month(.twoDigits).day(.twoDigits))
                 .monospacedDigit().opacity(0.8).padding(.leading, 3)
             Spacer()
-            if model.failed {
+            if model.bookmarkError {
+                Text(chinese ? "收藏失败" : "Save failed").foregroundStyle(.orange)
+            } else if model.failed {
                 Text(chinese ? "朗读失败" : "Voice error").font(.system(size: 11)).foregroundStyle(.orange)
                     .help(chinese ? "请检查语屿设置中的系统音色。" : "Check the voice in Lingora settings.")
-            } else if model.browsing {
+            } else if model.browsing && !model.busy {
                 Button(action: model.today) {
                     Label(chinese ? "今天" : "Today", systemImage: "arrow.uturn.backward")
                         .font(.system(size: 11)).frame(height: 26).contentShape(Rectangle())
@@ -158,10 +171,23 @@ struct CardView: View {
 
     private func controls(_ part: Part) -> some View {
         let reading = model.playing == part
-        return HStack(spacing: 5) {
+        let saved = model.saved(part)
+        let title = part == .word ? (chinese ? "单词" : "word") : (chinese ? "句子" : "sentence")
+        let label = (saved ? (chinese ? "取消收藏" : "Unsave ") : (chinese ? "收藏" : "Save ")) + title
+        let state = model.schedule.draws?[part.rawValue]
+        return HStack(spacing: 4) {
+            action(saved ? "bookmark.fill" : "bookmark", label, active: saved) { model.bookmark(part) }
             action(reading ? "stop.fill" : "speaker.wave.2", reading ? (chinese ? "停止朗读" : "Stop speaking") : part.readLabel(chinese),
                    active: reading) { model.speak(part) }
-            action("arrow.clockwise", part.nextLabel(chinese)) { model.next(part) }
+            if state == "loading" {
+                ProgressView().controlSize(.small).frame(width: 28, height: 28)
+                    .accessibilityLabel(chinese ? "生成中" : "Generating")
+            } else if state == "error" {
+                action("exclamationmark.arrow.circlepath", chinese ? "生成失败，点击重试" : "Generation failed. Retry") { model.next(part) }
+            } else {
+                action("arrow.clockwise", part.nextLabel(chinese)) { model.next(part) }
+                    .disabled(model.schedule.stale == true)
+            }
         }
     }
 
@@ -194,18 +220,26 @@ struct CardView: View {
         let item = model.item
         VStack(spacing: 0) {
             header
-            if model.mode != .sentence {
-                HStack(spacing: 6) {
-                    word(item).frame(maxWidth: .infinity, alignment: .leading)
-                    controls(.word)
-                }.frame(maxHeight: .infinity)
-            }
-            if compact { Divider() }
-            if model.mode != .word {
-                HStack(spacing: 6) {
-                    sentence(item).frame(maxWidth: .infinity, alignment: .leading)
-                    controls(.sentence)
-                }.frame(maxHeight: .infinity)
+            if item.word.isEmpty {
+                Text(model.schedule.failed == true
+                     ? (chinese ? "生成失败，请在语屿中重试。" : "Open Lingora to retry.")
+                     : (chinese ? "Codex 正在生成今日词句…" : "Codex is preparing today’s lesson…"))
+                    .font(.system(size: 14)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                if model.mode != .sentence {
+                    HStack(spacing: 6) {
+                        word(item).frame(maxWidth: .infinity, alignment: .leading)
+                        controls(.word)
+                    }.frame(maxHeight: .infinity)
+                }
+                if compact { Divider() }
+                if model.mode != .word {
+                    HStack(spacing: 6) {
+                        sentence(item).frame(maxWidth: .infinity, alignment: .leading)
+                        controls(.sentence)
+                    }.frame(maxHeight: .infinity)
+                }
             }
         }
         .environment(\.locale, Locale(identifier: chinese ? "zh_CN" : "en_US"))

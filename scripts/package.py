@@ -38,14 +38,13 @@ def add_widget(contents, version):
         'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.widgetkit-extension'}
     }
     (target / 'Info.plist').write_bytes(plistlib.dumps(info))
-    shutil.copy2(root / 'src/daily.json', target / 'Resources')
     # The WidgetKit gallery and Services menu are localized by macOS.
     for code in ['en','zh-Hans']:
         folder = target / 'Resources' / (code+'.lproj')
         folder.mkdir()
         entries = {
-            'Lingora':'语屿', 'Sentence of the day':'每日一句',
-            'Lingora · Daily English':'语屿 · 每日英语',
+            'Open Lingora to generate today’s lesson':'打开语屿生成今日词句', 'Lingora':'语屿', 'Sentence of the day':'每日一句',
+            'Lingora · Daily English':'语屿 · 每日英语', 'Save word':'收藏单词', 'Save sentence':'收藏句子',
             'Learn a word and a sentence every day.':'每天学一个单词和一句地道表达。'
         }
         (folder / 'Localizable.strings').write_bytes(plistlib.dumps({
@@ -68,6 +67,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
                 CFBundleExecutable='Lingora', CFBundleIdentifier='local.lingora.desktop',
                 CFBundleShortVersionString=meta['version'], CFBundleVersion=meta['version'],
                 LSApplicationCategoryType='public.app-category.education', CFBundleIconFile='Lingora.icns')
+    info['CFBundleURLTypes'] = [{'CFBundleURLName': 'local.lingora.desktop', 'CFBundleURLSchemes': ['lingora']}]
     info['NSServices'] = [{
         'NSMenuItem': {'default':'Look Up or Translate with Lingora','zh-Hans':'用语屿查词或翻译','zh_CN':'用语屿查词或翻译'},
         'NSMessage':'lingoraSelection',
@@ -104,6 +104,9 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
     subprocess.run(['sh',root/'scripts/desktop-card.sh'],check=True)
     helpers = contents / 'Helpers'
     helpers.mkdir(exist_ok=True)
+    subprocess.run(['xcrun', 'clang++', '-std=c++17', '-fobjc-arc', '-framework', 'AppKit',
+                    root / 'native/ChromeHost.mm', '-o', helpers / 'LingoraChrome'], check=True)
+    subprocess.run(['codesign','--force','--sign',identity,'--timestamp=none',helpers/'LingoraChrome'],check=True)
     shutil.copy2(out / 'LingoraCard', helpers)
     subprocess.run(['codesign','--force','--sign',identity,'--timestamp=none',helpers/'LingoraCard'],check=True)
     subprocess.run(['codesign','--force','--sign',identity,'--timestamp=none',bundle], check=True)

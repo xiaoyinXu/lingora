@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="UTF-8" />
+<title>Lingora</title>
+<style>
+  body {
+    font:
+      14px/1.55 -apple-system,
+      sans-serif;
+    color: #213633;
+    width: 272px;
+    margin: 18px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #157663;
+    font-weight: 650;
+  }
+  h1 {
+    font-size: 18px;
+    margin: 14px 0 0;
+  }
+  p {
+    margin: 5px 0 12px;
+  }
+  small {
+    display: block;
+    margin-top: 12px;
+    color: #63756e;
+  }
+  button {
+    border: 0;
+    color: white;
+    font: inherit;
+    font-weight: 550;
+    cursor: pointer;
+    background: #167967;
+    border-radius: 9px;
+    width: 100%;
+    padding: 9px;
+  }
+  button:hover:enabled { filter: brightness(0.95); }
+  #current {
+    margin-top: 7px;
+    background: #f0f6f3;
+    color: #146857;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-inline: 12px;
+  }
+  #current[hidden] { display: none; }
+  #current span:first-child { flex-shrink: 0; }
+  button:disabled {
+    opacity: 0.55;
+  }
+  [aria-pressed='true'] {
+    background: #e9f4ef;
+    color: #146857;
+  }
+  #site {
+    margin-left: auto;
+    font-weight: 400;
+    font-size: 12px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  [role='alert'] {
+    color: #a33e16;
+  }
+</style>
+<header><img src="icon.png" width="24" alt="" />Lingora</header>
+<h1 data-label="title"></h1>
+<p data-label="help"></p>
+<button id="all" disabled data-label="enableAll"></button>
+<button id="current" disabled hidden><span id="toggle"></span><span id="site"></span></button>
+<small data-label="privacy"></small>
+<div role="alert"></div>
+<script src="access.js"></script>
+<script src="popup.js"></script>
