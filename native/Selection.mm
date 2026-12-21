@@ -7,7 +7,7 @@
 static id monitor, deactivate;
 static NSDictionary *pending;
 static CGPoint start;
-static BOOL tracking = NO, enabled = NO;
+static BOOL tracking = NO, enabled = NO, chinese = NO;
 static int generation = 0;
 
 static NSDictionary *source(NSString *kind) {
@@ -23,12 +23,12 @@ static NSDictionary *source(NSString *kind) {
 @implementation LingoraService
 - (void)lingoraSelection:(NSPasteboard *)board userData:(NSString *)unused error:(NSString **)error {
     if (!enabled) {
-        if (error) *error=@"请先在 Lingora 设置中启用划词助手。";
+        if (error) *error=chinese ? @"请先在 Lingora 设置中启用划词助手。" : @"Enable Selection in Lingora settings first.";
         return;
     }
     NSString *text=[board stringForType:NSPasteboardTypeString];
     if (!text.length || text.length>5000) {
-        if (error) *error=@"请选择 1 到 5000 个字符。";
+        if (error) *error=chinese ? @"请选择 1 到 5000 个字符。" : @"Select between 1 and 5,000 characters.";
         return;
     }
     NSMutableDictionary *event=[source(@"service") mutableCopy];
@@ -115,11 +115,13 @@ static napi_value json(napi_env env, NSDictionary *value) {
 }
 
 static napi_value configure(napi_env env,napi_callback_info info) {
-    size_t n=3; napi_value args[3]; bool on=false,watch=false,test=false;
+    size_t n=4; napi_value args[4]; bool on=false,watch=false,test=false,zh=false;
     napi_get_cb_info(env,info,&n,args,NULL,NULL);
     if(n>=1)napi_get_value_bool(env,args[0],&on);
     if(n>=2)napi_get_value_bool(env,args[1],&watch);
     if(n>=3)napi_get_value_bool(env,args[2],&test);
+    if(n>=4)napi_get_value_bool(env,args[3],&zh);
+    chinese=zh;
     if(!provider) {
         provider=[LingoraService new];
         NSApp.servicesProvider=provider;

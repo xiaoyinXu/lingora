@@ -636,12 +636,69 @@ article {
   border-radius: 0;
   -webkit-app-region: drag;
 }
-.quick input,
+.quick textarea,
 .quick button {
   -webkit-app-region: no-drag;
 }
-.quick .searchbox input {
-  font-size: 19px;
+.quick .searchbox textarea {
+  font-size: 17px;
+  line-height: 24px;
+  color: #213633;
+  field-sizing: content;
+  max-height: 96px;
+  min-height: 24px;
+}
+.quick .searchbox {
+  height: auto;
+  min-height: 66px;
+  padding-block: 12px;
+}
+.quick .searchbox .primary {
+  white-space: nowrap;
+}
+.quick .quickTranslation {
+  padding: 12px 21px 16px;
+}
+.quickTranslation .row {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--green);
+  gap: 6px;
+}
+.quickSource,
+.quickAnswer {
+  font-size: 17px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.quickSource {
+  margin: 3px 0 14px;
+  max-height: 78px;
+  overflow-y: auto;
+}
+.quickOutput {
+  padding: 10px 16px 17px;
+  background: #eff7f3;
+  border-radius: 13px;
+}
+.quickAnswer {
+  margin-top: 5px;
+}
+.quickHint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--muted);
+  height: 100%;
+  font-size: 13px;
+}
+.quickHint b,
+.quickHint svg {
+  color: var(--green);
+  font-size: 16px;
 }
 .quick .panel {
   border: 0;
@@ -1449,4 +1506,93 @@ nav .chosen:hover {
     margin-top: 12px;
     padding-top: 13px;
   }
+}
+.languagePicker {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 5px;
+  background: #f3f7f4;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 550;
+  border: 1px solid #e1eae4;
+  border-radius: 9px;
+}
+.languagePicker select {
+  font: inherit;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.languagePicker select:focus {
+  outline: none;
+}
+.languagePicker:focus-within {
+  outline: 2px solid #66b9a3;
+}
+.settings:lang(en):not(.wideSettings) {
+  width: 535px;
+}
+.settings:lang(en) .prefsTabs button {
+  gap: 4px;
+}
+.settings:lang(en) .settingCard p {
+  line-height: 1.55;
+}
+.settings:lang(en) .sample.settingCard p {
+  line-height: 1.4;
+}
+:lang(en) .filters {
+  gap: 10px;
+}
+html:lang(en) .tabs button {
+  padding: 8px 10px;
+}
+html:lang(en) .selectionBar .selectionAction {
+  margin-left: 4px;
+  padding: 8px;
+  gap: 4px;
+}
+html:lang(en) .selectionBar .miniBrand {
+  padding-right: 7px;
+}
+html:lang(en) .languages select {
+  width: 165px;
+}
+html:lang(en) .quick .searchbox .primary {
+  font-size: 13px;
+}
+html:lang(en) .quick .buttons {
+  gap: 14px;
+}
+html:lang(en) .buttons {
+  gap: 10px;
+}
+html:lang(en) button.primary,
+html:lang(en) button.soft {
+  white-space: nowrap;
+}
+.settings:lang(en) .aiGrid {
+  grid-template-columns: 1fr 162px 116px 86px 20px;
+}
+.settings:lang(en) .sceneLabel {
+  font-size: 13px;
+}
+html:lang(en) .shortcut {
+  font-size: 12px;
+  gap: 5px;
+}
+html:lang(en) .shortcut kbd {
+  padding: 3px;
+}
+html:lang(en) .profile {
+  padding-inline: 3px;
+  gap: 6px;
+}
+html:lang(en) .profile span {
+  font-size: 11px;
+  white-space: nowrap;
 }

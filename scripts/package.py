@@ -25,12 +25,12 @@ def add_widget(contents, version):
     (target / 'Resources').mkdir()
     info = {
         'CFBundleName': name,
-        'CFBundleDisplayName': '语屿 · 每日英语',
+        'CFBundleDisplayName': 'Lingora · Daily English',
         'CFBundleExecutable': name,
         'CFBundleInfoDictionaryVersion': '6.0',
         'CFBundleIdentifier': 'local.lingora.desktop.daily',
         'CFBundlePackageType': 'XPC!',
-        'CFBundleDevelopmentRegion': 'zh_CN',
+        'CFBundleDevelopmentRegion': 'en',
         'CFBundleShortVersionString': version,
         'CFBundleVersion': version,
         'CFBundleSupportedPlatforms': ['MacOSX'],
@@ -39,6 +39,18 @@ def add_widget(contents, version):
     }
     (target / 'Info.plist').write_bytes(plistlib.dumps(info))
     shutil.copy2(root / 'src/daily.json', target / 'Resources')
+    # The WidgetKit gallery and Services menu are localized by macOS.
+    for code in ['en','zh-Hans']:
+        folder = target / 'Resources' / (code+'.lproj')
+        folder.mkdir()
+        entries = {
+            'Lingora':'语屿', 'Sentence of the day':'每日一句',
+            'Lingora · Daily English':'语屿 · 每日英语',
+            'Learn a word and a sentence every day.':'每天学一个单词和一句地道表达。'
+        }
+        (folder / 'Localizable.strings').write_bytes(plistlib.dumps({
+            en: (zh if code == 'zh-Hans' else en) for en, zh in entries.items()
+        },fmt=plistlib.FMT_BINARY))
     subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-application-extension',
                     '-target', platform.machine() + '-apple-macos14.0',
                     root / 'widget/Daily.swift', '-o', target / 'MacOS' / name], check=True)
@@ -57,7 +69,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
                 CFBundleShortVersionString=meta['version'], CFBundleVersion=meta['version'],
                 LSApplicationCategoryType='public.app-category.education', CFBundleIconFile='Lingora.icns')
     info['NSServices'] = [{
-        'NSMenuItem': {'default':'用语屿查词或翻译'},
+        'NSMenuItem': {'default':'Look Up or Translate with Lingora','zh-Hans':'用语屿查词或翻译','zh_CN':'用语屿查词或翻译'},
         'NSMessage':'lingoraSelection',
         'NSPortName':'Lingora',
         'NSSendTypes':['public.utf8-plain-text', 'NSStringPboardType'],
@@ -80,7 +92,12 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
     for name in ['LICENSE', 'LICENSES.chromium.html']:
         shutil.copy2(electron / name, app / 'resources')
     for name in ['react', 'react-dom', 'scheduler','lucide-react']:
-        shutil.copy2(root/('node_modules/.pnpm/node_modules' if name=='scheduler' else 'node_modules')/name/'LICENSE',app/'resources'/(name+'-LICENSE'))
+        base = root / 'node_modules'
+        if name == 'scheduler':
+            # Resolve this transitive dependency from react-dom without assuming pnpm hoisting.
+            location = subprocess.check_output(['node', '-p', "require.resolve('scheduler', {paths: [require.resolve('react-dom')]})"], cwd=root, text=True)
+            base = Path(location.strip()).parent.parent
+        shutil.copy2(base/name/'LICENSE',app/'resources'/(name+'-LICENSE'))
     subprocess.run(['codesign','--deep','--force','--sign',identity,'--timestamp=none',bundle], check=True)
     # Sign the extension separately so the outer signature preserves its sandbox entitlement.
     add_widget(contents, meta['version'])

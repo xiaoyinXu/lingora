@@ -1,9 +1,12 @@
+import type { Language } from '../desktop/language'
+import { LanguageContext, useLanguage } from './language'
 import React, { useEffect, useRef, useState } from 'react'
 import { AIPrefs } from './ai-prefs'
 import { defaultsAI, type AIInfo, type AISettings } from '../desktop/ai-settings'
 import { AssistantPrefs } from './selection'
 import { selectionDefaults, type SelectionInfo } from '../desktop/selection'
 import {
+  Globe2,
   Sparkles,
   MousePointer2,
   Keyboard,
@@ -18,15 +21,34 @@ import { PronunciationPanel } from './pronunciation'
 import { api, Icon } from './shared'
 import { defaultKey, displayKey, validKey, type Shortcut } from '../desktop/shortcut'
 
-export function Settings({
+type SettingsProps = {
+  current: Shortcut
+  close: () => void
+  apply: (shortcut: Shortcut, language: Language) => void
+}
+
+export function Settings(props: SettingsProps) {
+  const { language } = useLanguage()
+  const [draft, changeLanguage] = useState(language)
+  return (
+    <LanguageContext.Provider value={draft}>
+      <SettingsForm {...props} originalLanguage={language} changeLanguage={changeLanguage} />
+    </LanguageContext.Provider>
+  )
+}
+
+function SettingsForm({
   current,
   close,
   apply,
-}: {
-  current: Shortcut
-  close: () => void
-  apply: (v: Shortcut) => void
+  originalLanguage,
+  changeLanguage,
+}: SettingsProps & {
+  originalLanguage: Language
+  changeLanguage: (value: Language) => void
 }) {
+  const { t, language, message: localize } = useLanguage()
+  const languageChanged = language !== originalLanguage
   const [tab, choose] = useState<'key' | 'voice' | 'selection' | 'ai'>('key')
   const [ai, setAI] = useState<AIInfo>()
   const [aiChanged, markAI] = useState(false)
@@ -41,7 +63,7 @@ export function Settings({
       api
         .aiSettings()
         .then(setAI)
-        .catch(() => aiWarn('无法读取 AI 设置，请稍后重试。'))
+        .catch(() => aiWarn(t('无法读取 AI 设置，请稍后重试。')))
   }, [tab, ai])
   const voiceTab = tab === 'voice'
   const [assistant, load] = useState<SelectionInfo>()
@@ -50,7 +72,7 @@ export function Settings({
     api
       .selectionInfo(open)
       .then((info) => load((prev) => (prev ? { ...info, prefs: prev.prefs } : info)))
-      .catch(() => warn('无法读取划词助手状态。'))
+      .catch(() => warn(t('无法读取划词助手状态。')))
   useEffect(() => {
     void refresh()
     const onFocus = () => {
@@ -75,7 +97,7 @@ export function Settings({
     api
       .pronunciation()
       .then(setVoice)
-      .catch(() => voiceWarn('无法获取本机语音，请关闭设置后重试。'))
+      .catch(() => voiceWarn(t('无法获取本机语音，请关闭设置后重试。')))
     return () => element.close()
   }, [])
   function capture(e: React.KeyboardEvent) {
@@ -99,7 +121,7 @@ export function Settings({
       .filter(Boolean)
       .join('+')
     if (!validKey(next)) {
-      warn('请使用 ⌥、⌃ 或 ⇧⌘ 配合字母、数字或空格，避开系统常用快捷键。')
+      warn(t('请使用 ⌥、⌃ 或 ⇧⌘ 配合字母、数字或空格，避开系统常用快捷键。'))
       return
     }
     warn('')
@@ -109,7 +131,7 @@ export function Settings({
   async function save() {
     wait(true)
     const next = enabled ? key : ''
-    const changed = next !== current.accelerator || (tab === 'key' && conflict)
+    const changed = next !== current.accelerator || (tab === 'key' && conflict && !languageChanged)
     try {
       apply(
         await api.saveSettings(
@@ -117,25 +139,28 @@ export function Settings({
           dirty ? voice?.current : undefined,
           modified ? assistant?.prefs : undefined,
           aiChanged ? ai?.prefs : undefined,
+          languageChanged ? language : undefined,
         ),
+        language,
       )
     } catch (e) {
       const message = String(e).split('Error: ').pop()!
       if (message.includes('AI 设置') || (!changed && aiChanged && !dirty && !modified)) {
         choose('ai')
-        aiWarn(message)
+        aiWarn(localize(message))
       } else if (changed) {
         choose('key')
-        warn(message)
+        warn(localize(message))
       } else {
         choose('voice')
-        voiceWarn(message)
+        voiceWarn(localize(message))
       }
       wait(false)
     }
   }
   return (
     <dialog
+      lang={language}
       ref={ref}
       className={tab === 'ai' ? 'settings wideSettings' : 'settings'}
       aria-labelledby="settings-title"
@@ -146,10 +171,26 @@ export function Settings({
     >
       <div className="row">
         <Settings2 size={20} />
-        <h3 id="settings-title">设置</h3>
+        <h3 id="settings-title">{t('设置')}</h3>
         <div className="grow" />
+        <label className="languagePicker" title={t('界面语言')}>
+          <Globe2 size={15} />
+          <select
+            aria-label={t('界面语言')}
+            value={language}
+            disabled={pending}
+            onChange={(e) => changeLanguage(e.target.value as Language)}
+          >
+            <option lang="en" value="en">
+              English
+            </option>
+            <option lang="zh-CN" value="zh-CN">
+              简体中文
+            </option>
+          </select>
+        </label>
         <Icon
-          label="关闭设置"
+          label={t('关闭设置')}
           onClick={() => {
             if (!pending) close()
           }}
@@ -160,24 +201,24 @@ export function Settings({
       <div className="prefsTabs">
         <button aria-pressed={tab === 'key'} onClick={() => choose('key')}>
           <Keyboard size={16} />
-          快捷键
+          {t('快捷键')}
         </button>
         <button aria-pressed={voiceTab} onClick={() => choose('voice')}>
           <Volume2 size={16} />
-          发音
+          {t('发音')}
         </button>
         <button aria-pressed={tab === 'selection'} onClick={() => choose('selection')}>
           <MousePointer2 size={16} />
-          划词助手
+          {t('划词助手')}
         </button>
         <button aria-pressed={tab === 'ai'} onClick={() => choose('ai')}>
           <Sparkles size={16} />
-          AI 设置
+          {t('AI 设置')}
         </button>
       </div>
       {tab === 'ai' ? (
         <>
-          {ai ? <AIPrefs info={ai} edit={editAI} /> : !aiError && <p>正在读取本机模型…</p>}
+          {ai ? <AIPrefs info={ai} edit={editAI} /> : !aiError && <p>{t('正在读取本机模型…')}</p>}
           {aiError && <div role="alert">{aiError}</div>}
         </>
       ) : tab === 'selection' ? (
@@ -191,7 +232,7 @@ export function Settings({
             }}
           />
         ) : (
-          <p>{error || '正在检查权限…'}</p>
+          <p>{error || t('正在检查权限…')}</p>
         )
       ) : voiceTab ? (
         <>
@@ -205,7 +246,7 @@ export function Settings({
               }}
             />
           ) : (
-            !voiceError && <p>正在读取 macOS 语音…</p>
+            !voiceError && <p>{t('正在读取 macOS 语音…')}</p>
           )}
           {voiceError && <div role="alert">{voiceError}</div>}
         </>
@@ -213,10 +254,10 @@ export function Settings({
         <>
           <div className="settingCard">
             <div className="row">
-              <b>全局快捷查词</b>
+              <b>{t('全局快捷查词')}</b>
               <div className="grow" />
               <input
-                aria-label="启用全局快捷查词"
+                aria-label={t('启用全局快捷查词')}
                 type="checkbox"
                 role="switch"
                 checked={enabled}
@@ -230,8 +271,8 @@ export function Settings({
             </div>
             <p className="muted">
               {enabled
-                ? '在其他应用中也能快速打开查词浮窗。'
-                : '全局快捷键已关闭，仍可在应用内按 ⌘ K 查词。'}
+                ? t('在其他应用中也能快速打开查词浮窗。')
+                : t('全局快捷键已关闭，仍可在应用内按 ⌘ K 查词。')}
             </p>
             {enabled && (
               <button
@@ -246,28 +287,28 @@ export function Settings({
                 onBlur={() => record(false)}
               >
                 {recording ? (
-                  '请按下组合键，Esc 取消'
+                  t('请按下组合键，Esc 取消')
                 ) : (
                   <>
                     <span>{displayKey(key)}</span>
                     <div className="grow" />
                     <Pencil size={14} />
-                    更改快捷键
+                    {t('更改快捷键')}
                   </>
                 )}
               </button>
             )}
             {(error || conflict) && (
-              <div role="alert">{error || '当前组合键未能注册。请更改快捷键或重试。'}</div>
+              <div role="alert">{error || t('当前组合键未能注册。请更改快捷键或重试。')}</div>
             )}
           </div>
-          <h4>应用内快捷键</h4>
+          <h4>{t('应用内快捷键')}</h4>
           {[
-            ['快捷查词', '⌘ K'],
-            ['返回主窗口', '⌘ 1'],
-            ['提交翻译', '⌘ ↵'],
-            ['收起查词浮窗', 'Esc'],
-            ['打开设置', '⌘ ,'],
+            [t('快捷查词'), '⌘ K'],
+            [t('返回主窗口'), '⌘ 1'],
+            [t('提交翻译'), '⌘ ↵'],
+            [t('收起查词浮窗'), 'Esc'],
+            [t('打开设置'), '⌘ ,'],
           ].map(([label, key]) => (
             <div key={label} className="row fixedKey">
               {label}
@@ -307,14 +348,14 @@ export function Settings({
           }}
         >
           <RotateCcw size={14} />
-          恢复默认
+          {t('恢复默认')}
         </button>
         <div className="grow" />
         <button className="soft" disabled={pending} onClick={close}>
-          取消
+          {t('取消')}
         </button>
         <button className="primary" disabled={pending || recording} onClick={save}>
-          {tab === 'key' && conflict ? '重试' : '保存'}
+          {tab === 'key' && conflict && !languageChanged ? t('重试') : t('保存')}
         </button>
       </div>
     </dialog>

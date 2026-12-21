@@ -27,7 +27,7 @@ try {
   assert.ok(!existsSync(join(profile, 'lingora.db')))
   assert.equal(
     await app.evaluate(({ Menu }) =>
-      Menu.getApplicationMenu().items.some((x) => x.label === '学习数据'),
+      Menu.getApplicationMenu().items.some((x) => x.label === 'Learning Data'),
     ),
     true,
   )
@@ -42,7 +42,7 @@ try {
   main.setDefaultTimeout(8000)
   for (const p of [main, quick]) {
     p.on('pageerror', (e) => console.error(e))
-    await p.waitForSelector('input')
+    await p.waitForSelector(p === quick ? 'textarea' : 'input')
   }
   console.log(
     'Electron',
@@ -82,6 +82,68 @@ try {
   const run = (action) => main.evaluate((a) => window.lingora.run(a), action)
   const state = async () => (await run({ op: 'state' })).state
   assert.equal((await state()).saved.length, 0)
+  const openSettings = async () => {
+    const accelerator = await app.evaluate(({ Menu }) => {
+      const item = Menu.getApplicationMenu().getMenuItemById('settings')
+      item.click()
+      return item.accelerator
+    })
+    assert.equal(accelerator, 'CommandOrControl+,')
+    await main.locator('dialog[open]').waitFor()
+  }
+  const language = () => main.evaluate(() => window.lingora.language())
+  const languageSelect = main.locator('.languagePicker select')
+  const panel = app.windows().find((p) => p.url().endsWith('#selection'))
+  const checkLanguage = async (locale) => {
+    for (const page of [main, quick, panel])
+      await page.waitForFunction((l) => document.documentElement.lang === l, locale, { timeout: 5000 })
+    assert.equal(await language(), locale)
+    const menu = await app.evaluate(
+      ({ Menu }) => Menu.getApplicationMenu().getMenuItemById('settings').label,
+    )
+    assert.equal(menu, locale === 'en' ? 'Settings…' : '设置…')
+  }
+  await checkLanguage('en')
+  assert.equal(await main.locator('h1').textContent(), 'Today')
+  await shot('today-en')
+  await shot('quick-en-ui', quick)
+  await openSettings()
+  await shot('settings-en')
+  for (const [name, file] of [
+    ['Speech', 'speech'],
+    ['Selection', 'selection'],
+    ['AI settings', 'ai-settings'],
+  ]) {
+    await main.locator('.prefsTabs').getByRole('button', { name, exact: true }).click()
+    await main.locator('dialog section').waitFor()
+    await shot(file + '-en')
+  }
+  await languageSelect.selectOption('zh-CN')
+  await click('取消')
+  await checkLanguage('en')
+  for (const name of ['Dictionary', 'Translate', 'AI Tutor', 'Vocabulary', 'Review', 'History']) {
+    await nav(name)
+    assert.equal(await main.locator('h1').textContent(), name)
+    assert.doesNotMatch(await main.locator('main').innerText(), /\p{Script=Han}/u)
+    assert.equal(
+      await main.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth),
+      true,
+      name,
+    )
+  }
+  await nav('Translate')
+  await main.locator('textarea').fill('Keep this draft.')
+  await openSettings()
+  await languageSelect.selectOption('zh-CN')
+  await click('保存')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  await checkLanguage('zh-CN')
+  assert.equal(await main.locator('textarea').inputValue(), 'Keep this draft.')
+  await nav('今日学习')
+  await main.reload()
+  await main.getByRole('heading', { name: '今日学习' }).waitFor()
+  await checkLanguage('zh-CN')
+  console.log('English defaults, preview, cancel, language sync, menu and drafts passed')
   if (packaged) {
     const card = () =>
       app.evaluate(({ Menu }) => {
@@ -92,11 +154,71 @@ try {
       app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('desktopCard').click())
     assert.deepEqual(await card(), { on: false, ready: true })
     await toggle()
-    for (let i = 0; i < 50 && !(await card()).ready; i++) await main.waitForTimeout(100)
+    for (let i = 0; i < 150 && !(await card()).ready; i++) await main.waitForTimeout(100)
     assert.deepEqual(await card(), { on: true, ready: true })
+    for (const locale of ['en', 'zh-CN']) {
+      await openSettings()
+      await languageSelect.selectOption(locale)
+      await click(locale === 'en' ? 'Save' : '保存')
+      await main.locator('dialog').waitFor({ state: 'hidden' })
+      await checkLanguage(locale)
+      assert.deepEqual(await card(), { on: true, ready: true })
+    }
     await toggle()
     assert.deepEqual(await card(), { on: false, ready: true })
-    console.log('Desktop panel started and stopped')
+    const files = readdirSync(profile).filter((f) => f.endsWith('.aiff'))
+    assert.equal(files.length, 2)
+    for (const file of files) assert.ok(statSync(join(profile, file)).size > 4000)
+    console.log('Desktop panel started, synthesized word and sentence, and stopped')
+  }
+  const quickField = quick.locator('textarea')
+  await quickField.fill('figure out')
+  await quickField.press('Enter')
+  await quick.locator('.detail .definition').waitFor({ timeout: 4000 })
+  await quickField.fill('A long sentence without punctuation '.repeat(8))
+  await quickField.press('Shift+Enter')
+  assert.ok((await quickField.inputValue()).includes('\n'))
+  assert.ok((await quickField.inputValue()).length > 160)
+  assert.equal((await state()).events.filter((e) => e.type === 'zh').length, 0)
+  await quickField.fill('')
+  if (process.argv.includes('--quick-live')) {
+    async function quickTranslate(text, task) {
+      await quickField.fill(text)
+      await quickField.press('Enter')
+      await quick.locator('.quickAnswer,.error').first().waitFor({ timeout: 100000 })
+      assert.equal(
+        await quick.locator('.error').count(),
+        0,
+        await quick
+          .locator('.error')
+          .allTextContents()
+          .then((v) => v.join()),
+      )
+      const answer = await quick.locator('.quickAnswer').innerText()
+      assert.equal((await state()).events[0].type, task)
+      console.log(task, answer)
+      await shot('quick-' + task, quick)
+      return answer
+    }
+    const line = 'Who are you when no one is keeping score?'
+    await quickTranslate(line, 'zh')
+    await quick.getByRole('button', { name: '加入单词本' }).click()
+    await quick.getByRole('button', { name: '取消收藏' }).waitFor()
+    assert.equal((await state()).saved[0].front, line)
+    await quick.getByRole('button', { name: '取消收藏' }).click()
+    await quickField.press('Enter')
+    await quick.getByText('本地缓存', { exact: true }).waitFor()
+    const zh = '你愿意承担什么样的责任？'
+    const en = await quickTranslate(zh, 'en')
+    await quick.getByRole('button', { name: '加入单词本' }).click()
+    await quick.getByRole('button', { name: '取消收藏' }).waitFor()
+    assert.equal((await state()).saved[0].front, en)
+    await quick.getByRole('button', { name: '取消收藏' }).click()
+    await quick.getByRole('button', { name: '打开 Lingora' }).click()
+    await main.locator('.editors textarea').waitFor()
+    assert.equal(await main.locator('.editors textarea').inputValue(), zh)
+    await nav('今日学习')
+    await quickField.fill('')
   }
   await shot('welcome')
   assert.ok(await main.locator('.brand').isVisible())
@@ -106,15 +228,6 @@ try {
     (await main.evaluate(async () => (await window.lingora.shortcut()).registered)) ||
       (await main.locator('kbd').textContent()) === '⌘ K',
   )
-  const openSettings = async () => {
-    const accelerator = await app.evaluate(({ Menu }) => {
-      const item = Menu.getApplicationMenu().getMenuItemById('settings')
-      item.click()
-      return item.accelerator
-    })
-    assert.equal(accelerator, 'CommandOrControl+,')
-    await main.locator('dialog[open]').waitFor()
-  }
   await openSettings()
   await shot('settings')
   await click('AI 设置')
@@ -191,8 +304,14 @@ try {
   await openSettings()
   await click('恢复默认')
   await click('保存')
-  await main.locator('dialog').waitFor({ state: 'hidden' })
-  assert.equal(await main.locator('.shortcut kbd').textContent(), '⌥ Space')
+  if (await main.evaluate(async () => !(await window.lingora.shortcut()).registered)) {
+    await main.locator('dialog [role=alert]').waitFor()
+    await click('取消')
+    assert.equal(await main.locator('.shortcut kbd').textContent(), '⌘ K')
+  } else {
+    await main.locator('dialog').waitFor({ state: 'hidden' })
+    assert.equal(await main.locator('.shortcut kbd').textContent(), '⌥ Space')
+  }
   const openVoice = async () => {
     await openSettings()
     await click('发音')
@@ -265,8 +384,8 @@ try {
   await click('加入单词本')
   await main.getByRole('button', { name: '取消收藏' }).waitFor()
   await shot('dictionary')
-  await quick.locator('input').fill('clarify')
-  await quick.locator('input').press('Enter')
+  await quick.locator('textarea').fill('clarify')
+  await quick.locator('textarea').press('Enter')
   await quick.locator('.detail h2').waitFor()
   await shot('quick', quick)
   await checkVoice(() => quick.getByRole('button', { name: '朗读' }).click())
@@ -356,6 +475,16 @@ try {
     assert.equal(await main.locator('.error').count(), 0)
     await shot('explain')
   }
+  await openSettings()
+  await languageSelect.selectOption('en')
+  await click('Save')
+  await main.locator('dialog').waitFor({ state: 'hidden' })
+  await checkLanguage('en')
+  await nav('History')
+  await main.locator('.tabs').getByText('Review', { exact: true }).click()
+  assert.equal(await main.locator('.record').count(), 2)
+  assert.ok((await main.locator('.record').first().textContent()).includes('Good'))
+  await shot('history-en')
   console.log('All interactions passed')
 } finally {
   await app.close()

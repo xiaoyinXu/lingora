@@ -1,3 +1,5 @@
+import { translate } from '../desktop/language'
+import { LanguageProvider, useLanguage } from './language'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -22,16 +24,18 @@ import { Settings } from './settings'
 import { displayKey, defaultKey, type Shortcut } from '../desktop/shortcut'
 import './style.css'
 const quick = location.hash === '#quick'
-const routes = [
-  ['today', '今日学习', CalendarDays],
-  ['dict', '查词', BookA],
-  ['translate', '中英翻译', Languages],
-  ['chat', 'AI 对话', MessageCircle],
-  ['book', '单词本', BookMarked],
-  ['review', '间隔复习', RotateCcw],
-  ['history', '学习历史', History],
-] as const
 function App() {
+  const { t, message: localize } = useLanguage()
+
+  const routes = [
+    ['today', t('今日学习'), CalendarDays],
+    ['dict', t('查词'), BookA],
+    ['translate', t('中英翻译'), Languages],
+    ['chat', t('AI 对话'), MessageCircle],
+    ['book', t('单词本'), BookMarked],
+    ['review', t('间隔复习'), RotateCcw],
+    ['history', t('学习历史'), History],
+  ] as const
   const [data, setData] = useState<Snapshot>()
   const [now, tick] = useState(Date.now)
   const [shortcut, setShortcut] = useState<Shortcut>({ accelerator: defaultKey, registered: false })
@@ -81,7 +85,7 @@ function App() {
       window.removeEventListener('keydown', key)
     }
   }, [])
-  if (!data) return <p className="empty">{toast || '正在打开语屿…'}</p>
+  if (!data) return <p className="empty">{toast || t('正在打开语屿…')}</p>
   const due = queue(data.saved, now).length
   return (
     <UI.Provider value={{ data, now, navigate, notify }}>
@@ -108,7 +112,7 @@ function App() {
             <nav>
               {routes.map(([key, label, Icon], index) => (
                 <React.Fragment key={key}>
-                  {index === 4 && <div className="group">我的学习</div>}
+                  {index === 4 && <div className="group">{t('我的学习')}</div>}
                   <button className={key === route ? 'chosen' : ''} onClick={() => navigate(key)}>
                     <Icon size={18} />
                     {label}
@@ -120,11 +124,11 @@ function App() {
             <div className="grow" />
             <button
               className="shortcut"
-              title={registered ? '全局快捷键已注册' : '全局快捷键不可用，使用应用内快捷键'}
+              title={registered ? t('全局快捷键已注册') : t('全局快捷键不可用，使用应用内快捷键')}
               onClick={() => api.window('quick')}
             >
               <Search size={16} />
-              快捷查词
+              {t('快捷查词')}
               <span className="grow" />
               <kbd>{registered ? displayKey(accelerator) : '⌘ K'}</kbd>
             </button>
@@ -133,16 +137,16 @@ function App() {
                 <UserRound size={18} />
               </div>
               <div>
-                <b>个人空间</b>
+                <b>{t('个人空间')}</b>
                 <span>
                   <i />
-                  本地词典已就绪
+                  {t('本地词典已就绪')}
                 </span>
               </div>
               <button
                 className="icon gear"
-                aria-label="设置"
-                title="设置 (⌘ ,)"
+                aria-label={t('设置')}
+                title={t('设置 (⌘ ,)')}
                 onClick={() => openSettings(true)}
               >
                 <Settings2 />
@@ -157,10 +161,10 @@ function App() {
               ) : route === 'dict' ? (
                 <>
                   <div className="row title">
-                    <h1>查词</h1>
+                    <h1>{t('查词')}</h1>
                     <div className="grow" />
                     <span className="date">
-                      <i /> ECDICT · 离线词典
+                      <i /> {t('ECDICT · 离线词典')}
                     </span>
                   </div>
                   <Lookup initial={text} />
@@ -182,21 +186,21 @@ function App() {
         <Settings
           current={shortcut}
           close={() => openSettings(false)}
-          apply={(value) => {
+          apply={(value, locale) => {
             setShortcut(value)
             openSettings(false)
-            notify('设置已保存')
+            notify(translate(locale, '设置已保存'))
           }}
         />
       )}
       {toast && (
         <div role="status" className="toast">
-          {toast}
+          {localize(toast)}
         </div>
       )}
     </UI.Provider>
   )
 }
 createRoot(document.getElementById('root')!).render(
-  location.hash === '#selection' ? <SelectionPanel /> : <App />,
+  <LanguageProvider>{location.hash === '#selection' ? <SelectionPanel /> : <App />}</LanguageProvider>,
 )

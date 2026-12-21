@@ -19,14 +19,14 @@ struct Schedule: Decodable {
         return content
     }
 
-    func lesson(_ date: Date, timeZone: TimeZone = .current) -> Lesson {
+    func lesson(_ date: Date, timeZone: TimeZone = .current, wordOffset: Int = 0, sentenceOffset: Int = 0) -> Lesson {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 20))!
         let day = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: date)).day!
-        func index(_ n: Int) -> Int { (day % n + n) % n }
-        let w = words[index(words.count)]
-        let s = phrases[index(phrases.count)]
+        func index(_ n: Int, _ offset: Int) -> Int { ((day + offset) % n + n) % n }
+        let w = words[index(words.count, wordOffset)]
+        let s = phrases[index(phrases.count, sentenceOffset)]
         return Lesson(date: date, word: w[0], ipa: w[1], pos: w[2], meaning: w[3],
                       example: w[4], sentence: s[0], translation: s[1])
     }
@@ -83,7 +83,7 @@ struct DailyView: View {
             HStack(spacing: 5) {
                 Image(systemName: "sun.horizon.fill").symbolRenderingMode(.palette)
                     .foregroundStyle(accent, Color.orange).widgetAccentable()
-                Text("语屿").fontWeight(.semibold)
+                Text("Lingora").fontWeight(.semibold)
                 Spacer()
                 Text(item.date, format: .dateTime.month(.twoDigits).day(.twoDigits))
                     .monospacedDigit()
@@ -102,7 +102,7 @@ struct DailyView: View {
             Divider()
             Spacer(minLength: 0)
             if large {
-                Label("每日一句", systemImage: "quote.opening").font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
+                Label("Sentence of the day", systemImage: "quote.opening").font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
             }
             Text(item.sentence).font(.system(size: large ? 22 : (small ? 14 : 17), weight: .medium, design: .serif))
                 .lineLimit(large || small ? 3 : 2).minimumScaleFactor(0.75)
@@ -130,8 +130,8 @@ struct LingoraDaily: Widget {
         StaticConfiguration(kind: "local.lingora.desktop.daily", provider: Provider()) { item in
             WidgetContent(item: item)
         }
-        .configurationDisplayName("语屿 · 每日英语")
-        .description("每天学一个单词和一句地道表达。")
+        .configurationDisplayName("Lingora · Daily English")
+        .description("Learn a word and a sentence every day.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

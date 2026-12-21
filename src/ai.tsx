@@ -1,3 +1,4 @@
+import { useLanguage } from './language'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   TextSearch,
@@ -12,14 +13,16 @@ import {
 import { Busy, CopyText, Icon, request, Save, Speak, useUI } from './shared'
 import type { Reply } from '../desktop/store'
 export function Translate({ initial }: { initial: string }) {
+  const { t, message: localize } = useLanguage()
+
   const [text, input] = useState(initial)
   const [direction, setDirection] = useState<'auto' | 'en' | 'zh'>('auto')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Reply>()
   const [error, setError] = useState('')
   const target = direction === 'auto' ? (/[\u3400-\u9fff]/.test(text) ? 'en' : 'zh') : direction
-  const source = target === 'en' ? '中文' : '英语'
-  const dest = target === 'en' ? '英语' : '中文'
+  const source = target === 'en' ? t('中文') : t('英语')
+  const dest = target === 'en' ? t('英语') : t('中文')
   const [grammar, analyze] = useState(false)
   function clear() {
     setResult(undefined)
@@ -44,7 +47,7 @@ export function Translate({ initial }: { initial: string }) {
   return (
     <>
       <div className="row title">
-        <h1>中英翻译</h1>
+        <h1>{t('中英翻译')}</h1>
         <div className="grow" />
         <span className="date">
           <Sparkles size={16} /> Codex
@@ -53,7 +56,7 @@ export function Translate({ initial }: { initial: string }) {
       <div className="panel translate">
         <div className="row languages">
           <select
-            aria-label="原文语言"
+            aria-label={t('原文语言')}
             value={direction}
             disabled={busy}
             onChange={(e) => {
@@ -61,13 +64,16 @@ export function Translate({ initial }: { initial: string }) {
               clear()
             }}
           >
-            <option value="auto">自动检测{text ? ' · ' + source : ''}</option>
-            <option value="en">中文</option>
-            <option value="zh">英语</option>
+            <option value="auto">
+              {t('自动检测')}
+              {text ? ' · ' + source : ''}
+            </option>
+            <option value="en">{t('中文')}</option>
+            <option value="zh">{t('英语')}</option>
           </select>
           {!grammar && (
             <Icon
-              label="交换语言"
+              label={t('交换语言')}
               onClick={() => {
                 if (!busy) {
                   setDirection(target === 'en' ? 'zh' : 'en')
@@ -79,7 +85,7 @@ export function Translate({ initial }: { initial: string }) {
               <ArrowLeftRight />
             </Icon>
           )}
-          <b>{grammar ? '语法分析' : dest}</b>
+          <b>{grammar ? t('语法分析') : dest}</b>
         </div>
         <div className="editors">
           <section>
@@ -88,7 +94,7 @@ export function Translate({ initial }: { initial: string }) {
               value={text}
               maxLength={5000}
               readOnly={busy}
-              placeholder="输入或粘贴要翻译的内容…"
+              placeholder={t('输入或粘贴要翻译的内容…')}
               onChange={(e) => {
                 input(e.target.value)
                 clear()
@@ -102,7 +108,7 @@ export function Translate({ initial }: { initial: string }) {
                 <>
                   <Speak text={text} />
                   <Icon
-                    label="清空"
+                    label={t('清空')}
                     onClick={() => {
                       if (!busy) {
                         input('')
@@ -123,10 +129,10 @@ export function Translate({ initial }: { initial: string }) {
               {busy ? (
                 <span className="row">
                   <Busy />
-                  {grammar ? '正在分析语法…' : '正在翻译…'}
+                  {grammar ? t('正在分析语法…') : t('正在翻译…')}
                 </span>
               ) : (
-                answer || <span className="muted">译文</span>
+                answer || <span className="muted">{t('译文')}</span>
               )}
             </div>
             {answer && (
@@ -141,25 +147,25 @@ export function Translate({ initial }: { initial: string }) {
                   />
                 )}
                 <div className="grow" />
-                <span className="muted">{result.cached ? '本地缓存' : 'Codex'}</span>
+                <span className="muted">{result.cached ? t('本地缓存') : 'Codex'}</span>
               </div>
             )}
           </section>
         </div>
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error">{localize(error)}</div>}
       <div className="row buttons">
-        <span className="muted">未命中缓存时，原文会发送给 Codex。</span>
+        <span className="muted">{t('未命中缓存时，原文会发送给 Codex。')}</span>
         <div className="grow" />
         {target === 'zh' && (
           <button className="soft" disabled={busy || !text.trim()} onClick={() => translate(true)}>
             <TextSearch size={17} />
-            语法分析
+            {t('语法分析')}
           </button>
         )}
         <button className="primary" onClick={() => translate()} disabled={busy || !text.trim()}>
           <Languages size={17} />
-          翻译　⌘ ↵
+          {t('翻译　⌘ ↵')}
         </button>
       </div>
     </>
@@ -167,6 +173,8 @@ export function Translate({ initial }: { initial: string }) {
 }
 
 export function Tutor() {
+  const { t, message: localize } = useLanguage()
+
   const { data } = useUI()
   const [input, set] = useState('')
   const [pending, send] = useState('')
@@ -192,7 +200,7 @@ export function Tutor() {
   return (
     <div className="tutor">
       <div className="row title">
-        <h1>AI 对话</h1>
+        <h1>{t('AI 对话')}</h1>
         <div className="grow" />
         <button
           className="soft"
@@ -204,13 +212,14 @@ export function Tutor() {
           }}
         >
           <Plus size={16} />
-          新对话
+          {t('新对话')}
         </button>
       </div>
       <div className="chatList" ref={list}>
         <div className="intro">
           <MessagesSquare size={26} />
-          <h2>Let’s talk.</h2>用英语聊聊今天的事，我会帮你纠正表达。
+          <h2>Let’s talk.</h2>
+          {t('用英语聊聊今天的事，我会帮你纠正表达。')}
         </div>
         {!data.chat.length && !pending && (
           <div className="chips">
@@ -244,7 +253,7 @@ export function Tutor() {
           </>
         )}
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && <div className="error">{localize(error)}</div>}
       <div className="panel compose">
         <textarea
           value={input}
@@ -252,7 +261,7 @@ export function Tutor() {
           rows={2}
           autoFocus
           readOnly={!!pending}
-          placeholder="输入消息，按 Enter 发送…"
+          placeholder={t('输入消息，按 Enter 发送…')}
           onChange={(e) => set(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -263,14 +272,14 @@ export function Tutor() {
         />
         <button
           className="primary"
-          aria-label="发送"
+          aria-label={t('发送')}
           disabled={!input.trim() || !!pending}
           onClick={submit}
         >
           <ArrowUp size={19} />
         </button>
       </div>
-      <p className="muted center">Codex 会收到当前消息及本次对话最近 6 轮内容。</p>
+      <p className="muted center">{t('Codex 会收到当前消息及本次对话最近 6 轮内容。')}</p>
     </div>
   )
 }

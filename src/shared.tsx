@@ -1,3 +1,4 @@
+import { useLanguage } from './language'
 import React, { createContext, useContext, useState } from 'react'
 import { Bookmark, Volume2, Square, Copy, Check, LoaderCircle, Search, X } from 'lucide-react'
 import type { Action, Bridge, Item, Snapshot } from '../desktop/store'
@@ -45,24 +46,28 @@ export function Icon({
   )
 }
 export function Save({ front, back, kind }: Item) {
+  const { t } = useLanguage()
+
   const { data, notify } = useUI()
   const hit = data.saved.find((x) => x.front.toLowerCase() === front.toLowerCase())
   const toggle = async () => {
     try {
       if (hit) await request({ op: 'remove', id: hit.id })
       else await request({ op: 'save', item: { front, back, kind } })
-      notify(hit ? '已取消收藏' : '已加入单词本')
+      notify(hit ? t('已取消收藏') : t('已加入单词本'))
     } catch (e) {
       notify((e as Error).message)
     }
   }
   return (
-    <Icon label={hit ? '取消收藏' : '加入单词本'} active={!!hit} onClick={toggle}>
+    <Icon label={hit ? t('取消收藏') : t('加入单词本')} active={!!hit} onClick={toggle}>
       <Bookmark fill={hit ? 'currentColor' : 'none'} />
     </Icon>
   )
 }
 export function Speak({ text }: { text: string }) {
+  const { t } = useLanguage()
+
   const { notify } = useUI()
   const [playing, setPlaying] = useState(false)
   async function read() {
@@ -74,31 +79,33 @@ export function Speak({ text }: { text: string }) {
     try {
       await api.speak(text)
     } catch {
-      notify('朗读失败，请在设置中检查发音音色。')
+      notify(t('朗读失败，请在设置中检查发音音色。'))
     } finally {
       setPlaying(false)
     }
   }
   return (
-    <Icon label={playing ? '停止朗读' : '朗读'} onClick={read} active={playing}>
+    <Icon label={playing ? t('停止朗读') : t('朗读')} onClick={read} active={playing}>
       {playing ? <Square fill="currentColor" /> : <Volume2 />}
     </Icon>
   )
 }
 export function CopyText({ text, onError }: { text: string; onError?: (message: string) => void }) {
+  const { t } = useLanguage()
+
   const [copied, set] = useState(false)
   const context = useUI()
   const notify = onError ?? context.notify
   return (
     <Icon
-      label="复制"
+      label={t('复制')}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text)
           set(true)
           setTimeout(() => set(false), 1500)
         } catch {
-          notify('复制失败，请选中文字后按 ⌘C。')
+          notify(t('复制失败，请选中文字后按 ⌘C。'))
         }
       }}
     >
@@ -110,20 +117,22 @@ export function Busy() {
   return <LoaderCircle size={18} className="spin" />
 }
 export function Filter({ value, change }: { value: string; change: (v: string) => void }) {
+  const { t } = useLanguage()
+
   return (
     <label className="filter">
       <Search size={16} />
-      <input value={value} placeholder="搜索记录" onChange={(e) => change(e.target.value)} />
+      <input value={value} placeholder={t('搜索记录')} onChange={(e) => change(e.target.value)} />
       {value && (
-        <Icon label="清空" onClick={() => change('')}>
+        <Icon label={t('清空')} onClick={() => change('')}>
           <X />
         </Icon>
       )}
     </label>
   )
 }
-export const formatTime = (n: number) =>
-  new Date(n).toLocaleString('zh-CN', {
+export const formatTime = (n: number, language: string) =>
+  new Date(n).toLocaleString(language, {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',

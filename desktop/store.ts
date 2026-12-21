@@ -1,3 +1,4 @@
+import { validLanguage, defaultLanguage, type Language } from './language.js'
 import {
   selectionDefaults,
   validateSelection,
@@ -78,6 +79,10 @@ export class Store {
       INSERT INTO conversation SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM conversation);
     `)
   }
+  readLanguage(): Language {
+    const value = this.db.prepare("SELECT value FROM settings WHERE key='language'").get()?.value
+    return validLanguage(value) ? value : defaultLanguage
+  }
   cardEnabled() {
     return this.db.prepare("SELECT value FROM settings WHERE key='desktopCard'").get()?.value === 'on'
   }
@@ -142,10 +147,20 @@ export class Store {
       )
       .get(text, text) as Entry | undefined
   }
-  savePreferences(key?: string, voice?: Pronunciation, selection?: SelectionSettings, ai?: AISettings) {
+  savePreferences(
+    key?: string,
+    voice?: Pronunciation,
+    selection?: SelectionSettings,
+    ai?: AISettings,
+    language?: Language,
+  ) {
     this.atomic(() => {
       if (key !== undefined) this.writeShortcut(key)
       if (voice) this.writePronunciation(voice)
+      if (language !== undefined) {
+        if (!validLanguage(language)) throw Error('语言选项无效。')
+        this.db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('language',?)").run(language)
+      }
       if (ai !== undefined)
         this.db
           .prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('ai',?)")
@@ -312,15 +327,18 @@ export type Bridge = {
   selectionInfo: (open?: boolean) => Promise<SelectionInfo>
   listenSelection: (fn: (value: SelectionPayload | null) => void) => () => void
   panel: (action: 'ready' | 'resize' | 'close' | 'detail', id: number, height?: number) => void
+  language: () => Promise<Language>
+  onLanguage: (listener: (language: Language) => void) => () => void
   saveSettings: (
     key?: string,
     voice?: Pronunciation,
     selection?: SelectionSettings,
     ai?: AISettings,
+    language?: Language,
   ) => Promise<Shortcut>
   speak: (text: string, preview?: Pronunciation) => Promise<void>
   stopSpeech: () => void
   shortcut: () => Promise<Shortcut>
   listen: (fn: (event: string) => void) => () => void
-  window: (action: 'hide' | 'quick' | 'main', word?: string) => void
+  window: (action: 'hide' | 'quick' | 'main' | 'translation', word?: string) => void
 }

@@ -4,8 +4,16 @@ const api: Bridge = {
   run: (action) => ipcRenderer.invoke('request', action),
   pronunciation: () => ipcRenderer.invoke('pronunciation'),
   aiSettings: () => ipcRenderer.invoke('ai-settings'),
-  saveSettings: (key, voice, selection, ai) =>
-    ipcRenderer.invoke('save-settings', key, voice, selection, ai),
+  language: () => ipcRenderer.invoke('language'),
+  onLanguage: (fn) => {
+    const handle = (_: unknown, next: Parameters<typeof fn>[0]) => fn(next)
+    ipcRenderer.on('language', handle)
+    return () => {
+      ipcRenderer.off('language', handle)
+    }
+  },
+  saveSettings: (key, voice, selection, ai, language) =>
+    ipcRenderer.invoke('save-settings', key, voice, selection, ai, language),
   selectionInfo: (open) => ipcRenderer.invoke('selection-info', open),
   panel: (action, id, height) => ipcRenderer.send('selection-panel', action, id, height),
   listenSelection: (fn) => {

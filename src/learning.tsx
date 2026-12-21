@@ -1,3 +1,4 @@
+import { useLanguage } from './language'
 import React, { useState } from 'react'
 import {
   ArrowRight,
@@ -20,6 +21,8 @@ export function queue(items: Saved[], now: number) {
   return items.filter((i) => i.due <= now).sort((a, b) => a.due - b.due)
 }
 function SearchBar() {
+  const { t } = useLanguage()
+
   const { navigate } = useUI()
   const [text, set] = useState('')
   function submit() {
@@ -37,7 +40,7 @@ function SearchBar() {
       <Search />
       <input
         maxLength={5000}
-        placeholder="查单词、短语，或输入句子翻译"
+        placeholder={t('查单词、短语，或输入句子翻译')}
         value={text}
         onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {
@@ -45,11 +48,11 @@ function SearchBar() {
         }}
       />
       {text ? (
-        <button aria-label="搜索" className="primary" onClick={submit}>
+        <button aria-label={t('搜索')} className="primary" onClick={submit}>
           <ArrowRight size={17} />
         </button>
       ) : (
-        <button className="key" title="快捷查词" onClick={() => window.lingora.window('quick')}>
+        <button className="key" title={t('快捷查词')} onClick={() => window.lingora.window('quick')}>
           ⌘ K
         </button>
       )}
@@ -57,6 +60,8 @@ function SearchBar() {
   )
 }
 export function Today() {
+  const { t, language } = useLanguage()
+
   const { data, now, navigate } = useUI()
   const d = daily(new Date(now))
   const due = queue(data.saved, now).length
@@ -66,11 +71,11 @@ export function Today() {
   return (
     <>
       <div className="row title">
-        <h1>今日学习</h1>
+        <h1>{t('今日学习')}</h1>
         <div className="grow" />
         <div className="date">
           <CalendarDays size={16} />
-          {new Date(now).toLocaleDateString('zh-CN', {
+          {new Date(now).toLocaleDateString(language, {
             month: 'long',
             day: 'numeric',
             weekday: 'long',
@@ -80,7 +85,7 @@ export function Today() {
       <SearchBar />
       <section className="hero">
         <div className="overline">
-          <SunMedium size={19} /> 每日一词 <em>WORD OF THE DAY</em>
+          <SunMedium size={19} /> {t('每日一词')} {language === 'zh-CN' && <em>WORD OF THE DAY</em>}
         </div>
         <div className="row word">
           <button onClick={() => navigate('dict', d.word)}>{d.word}</button>
@@ -98,7 +103,7 @@ export function Today() {
           <div className="row">
             <div className="overline">
               <Quote fill="currentColor" size={16} />
-              每日一句
+              {t('每日一句')}
             </div>
             <div className="grow" />
             <Speak text={d.sentence} />
@@ -111,10 +116,13 @@ export function Today() {
           <div className="row">
             <div className="overline">
               <RotateCcw size={16} />
-              间隔复习
+              {t('间隔复习')}
             </div>
             <div className="grow" />
-            <span className="muted">今日已复习 {data.done} 次</span>
+            <span className="muted">
+              {t('今日已复习')} {data.done}
+              {language === 'zh-CN' ? ' 次' : ''}
+            </span>
           </div>
           <div className="row action">
             <div
@@ -124,24 +132,25 @@ export function Today() {
               }}
             >
               <div>
-                <b>{due}</b>待复习
+                <b>{due}</b>
+                {t('待复习')}
               </div>
             </div>
             <button
               className="primary"
               onClick={() => navigate(due ? 'review' : data.saved.length ? 'book' : 'dict')}
             >
-              {due ? '开始复习' : data.saved.length ? '查看单词本' : '去查词'}
+              {due ? t('开始复习') : data.saved.length ? t('查看单词本') : t('去查词')}
               <ArrowRight size={16} />
             </button>
           </div>
         </section>
       </div>
       <div className="row sectionTitle">
-        <h3>{recent.length ? '最近查词' : '推荐查词'}</h3>
+        <h3>{recent.length ? t('最近查词') : t('推荐查词')}</h3>
         <div className="grow" />
         <button className="plain" onClick={() => navigate(recent.length ? 'history' : 'dict')}>
-          {recent.length ? '全部历史' : '打开词典'}
+          {recent.length ? t('全部历史') : t('打开词典')}
           <ChevronRight size={15} />
         </button>
       </div>
@@ -170,51 +179,64 @@ export function Today() {
   )
 }
 
-const names = {
-  lookup: '查词',
-  explain: 'AI 讲解',
-  grammar: '语法分析',
-  en: '中译英',
-  zh: '英译中',
-  review: '复习',
-  save: '收藏',
-  chat: '对话',
-}
 export function Records({ book = false }: { book?: boolean }) {
+  const { t, language, message: localize } = useLanguage()
+
+  const names = {
+    lookup: t('查词'),
+    explain: t('AI 讲解'),
+    grammar: t('语法分析'),
+    en: t('中译英'),
+    zh: t('英译中'),
+    review: t('复习'),
+    save: t('收藏'),
+    chat: t('对话'),
+  }
   const { data, navigate, now } = useUI()
-  const [filter, set] = useState('全部')
+  const filters = book
+    ? { all: t('全部'), word: t('单词'), sentence: t('句子') }
+    : {
+        all: t('全部'),
+        lookup: t('查词'),
+        translation: t('翻译'),
+        chat: t('对话'),
+        review: t('复习'),
+        save: t('收藏'),
+        explain: t('AI 讲解'),
+        grammar: t('语法'),
+      }
+  const [filter, set] = useState('all')
+  const resultText = (entry: EventRow) =>
+    entry.type === 'review' ? localize(entry.result) : entry.result
   const [q, change] = useState('')
   const [detail, show] = useState<Saved | EventRow>()
   const matches = (s: string) => s.toLowerCase().includes(q.trim().toLowerCase())
   const items = book
     ? data.saved.filter(
-        (x) =>
-          matches(x.front + ' ' + x.back) &&
-          (filter === '全部' || (x.kind === 'word' ? '单词' : '句子') === filter),
+        (x) => matches(x.front + ' ' + x.back) && (filter === 'all' || x.kind === filter),
       )
     : data.events.filter(
         (e) =>
-          matches(e.source + ' ' + e.result) && (filter === '全部' || names[e.type].includes(filter)),
+          matches(e.source + ' ' + resultText(e)) &&
+          (filter === 'all' ||
+            (filter === 'translation' ? ['en', 'zh'].includes(e.type) : filter === e.type)),
       )
   return (
     <>
       <div className="row title">
-        <h1>{book ? '单词本' : '学习历史'}</h1>
+        <h1>{book ? t('单词本') : t('学习历史')}</h1>
         <div className="grow" />
         {book && (
           <button className="primary" onClick={() => navigate('review')}>
-            开始复习 <ArrowRight size={16} />
+            {t('开始复习')} <ArrowRight size={16} />
           </button>
         )}
       </div>
       <div className="row filters">
         <div className="tabs">
-          {(book
-            ? ['全部', '单词', '句子']
-            : ['全部', '查词', '译', '对话', '复习', '收藏', 'AI', '语法']
-          ).map((f) => (
+          {Object.entries(filters).map(([f, label]) => (
             <button className={filter === f ? 'chosen' : ''} onClick={() => set(f)} key={f}>
-              {f === '译' ? '翻译' : f === 'AI' ? 'AI 讲解' : f}
+              {label}
             </button>
           ))}
         </div>
@@ -223,11 +245,13 @@ export function Records({ book = false }: { book?: boolean }) {
       </div>
       {!items.length ? (
         <Empty
-          title={q || filter !== '全部' ? '没有匹配的记录' : book ? '还没有收藏' : '还没有学习记录'}
+          title={
+            q || filter !== 'all' ? t('没有匹配的记录') : book ? t('还没有收藏') : t('还没有学习记录')
+          }
           desc={
             book
-              ? '查词、翻译或读每日一句时，点击书签即可收藏。'
-              : '查词、翻译和复习后，记录会显示在这里。'
+              ? t('查词、翻译或读每日一句时，点击书签即可收藏。')
+              : t('查词、翻译和复习后，记录会显示在这里。')
           }
         />
       ) : (
@@ -238,17 +262,19 @@ export function Records({ book = false }: { book?: boolean }) {
             return (
               <div className="line" key={item.id}>
                 <button onClick={() => show(item)} className="record">
-                  <small>{saved ? (item.kind === 'word' ? '单词' : '句子') : names[item.type]}</small>
+                  <small>
+                    {saved ? (item.kind === 'word' ? t('单词') : t('句子')) : names[item.type]}
+                  </small>
                   <div className="grow">
                     <b>{front}</b>
-                    <span>{saved ? item.back : item.result}</span>
+                    <span>{saved ? item.back : resultText(item)}</span>
                   </div>
                   <time>
                     {saved
                       ? item.due <= now
-                        ? '待复习'
-                        : formatTime(item.due) + ' 复习'
-                      : formatTime(item.time)}
+                        ? t('待复习')
+                        : formatTime(item.due, language) + (language === 'en' ? '' : ' 复习')
+                      : formatTime(item.time, language)}
                   </time>
                 </button>
                 {saved ? (
@@ -264,14 +290,14 @@ export function Records({ book = false }: { book?: boolean }) {
           })}
         </div>
       )}
-      {!book && <p className="muted">显示最近 500 条记录</p>}
+      {!book && <p className="muted">{t('显示最近 500 条记录')}</p>}
       {detail && (
         <div className="backdrop" onClick={() => show(undefined)}>
           <section className="panel modal" onClick={(e) => e.stopPropagation()}>
             <div className="row">
-              <h3>{'front' in detail ? '收藏详情' : names[detail.type]}</h3>
+              <h3>{'front' in detail ? t('收藏详情') : names[detail.type]}</h3>
               <div className="grow" />
-              <Icon label="关闭" onClick={() => show(undefined)}>
+              <Icon label={t('关闭')} onClick={() => show(undefined)}>
                 <X />
               </Icon>
             </div>
@@ -283,13 +309,13 @@ export function Records({ book = false }: { book?: boolean }) {
                   className="soft"
                   onClick={() => navigate(detail.kind === 'word' ? 'dict' : 'translate', detail.front)}
                 >
-                  打开{detail.kind === 'word' ? '词典' : '翻译'} <ArrowRight size={16} />
+                  {detail.kind === 'word' ? t('打开词典') : t('打开翻译')} <ArrowRight size={16} />
                 </button>
               </>
             ) : (
               <>
                 <div className="definition">{detail.source}</div>
-                <p className="english">{detail.result}</p>
+                <p className="english">{resultText(detail)}</p>
                 {['lookup', 'explain', 'en', 'zh', 'grammar'].includes(detail.type) && (
                   <button
                     className="soft"
@@ -300,7 +326,7 @@ export function Records({ book = false }: { book?: boolean }) {
                       )
                     }
                   >
-                    再次打开 <ArrowRight size={16} />
+                    {t('再次打开')} <ArrowRight size={16} />
                   </button>
                 )}
               </>
@@ -312,6 +338,8 @@ export function Records({ book = false }: { book?: boolean }) {
   )
 }
 export function Review() {
+  const { t, language } = useLanguage()
+
   const { data, now, navigate, notify } = useUI()
   const [flipped, flip] = useState<number>()
   const [pending, set] = useState(false)
@@ -332,28 +360,33 @@ export function Review() {
   return (
     <>
       <div className="row title">
-        <h1>间隔复习</h1>
+        <h1>{t('间隔复习')}</h1>
         <div className="grow" />
-        <span className="muted">今日已复习 {data.done} 次</span>
+        <span className="muted">
+          {t('今日已复习')} {data.done}
+          {language === 'zh-CN' ? ' 次' : ''}
+        </span>
       </div>
       <div className="panel review">
         {item ? (
           <>
             <div className="overline">
               <BookOpen size={16} />
-              {item.kind === 'word' ? '单词' : '句子'} · 剩余 {due.length} 张
+              {item.kind === 'word' ? t('单词') : t('句子')} · {language === 'zh-CN' ? '剩余 ' : ''}
+              {due.length}
+              {language === 'en' ? ' left' : ' 张'}
             </div>
             <div className="face">{item.front}</div>
             <Speak text={item.front} />
             {flipped !== item.id ? (
               <button className="primary" onClick={() => flip(item.id)}>
-                显示答案
+                {t('显示答案')}
               </button>
             ) : (
               <>
                 <div className="answer">{item.back}</div>
                 <div className="ratings">
-                  {['忘记了', '困难', '记得', '简单'].map((s, i) => (
+                  {[t('忘记了'), t('困难'), t('记得'), t('简单')].map((s, i) => (
                     <button
                       className="soft"
                       key={s}
@@ -371,20 +404,20 @@ export function Review() {
           <>
             <CircleCheck size={42} color="var(--green)" />
             <Empty
-              title={data.saved.length ? '本轮复习完成' : '暂无待复习卡片'}
+              title={data.saved.length ? t('本轮复习完成') : t('暂无待复习卡片')}
               desc={
                 data.saved.length
-                  ? '下次复习时间 · ' + formatTime(next)
-                  : '先收藏一个单词或一句话，就可以开始复习。'
+                  ? t('下次复习时间 · ') + formatTime(next, language)
+                  : t('先收藏一个单词或一句话，就可以开始复习。')
               }
             />
             <button className="soft" onClick={() => navigate('today')}>
-              返回今日学习
+              {t('返回今日学习')}
             </button>
           </>
         )}
       </div>
-      <p className="muted center">FSRS 会根据每次回忆的难度，安排下一次复习时间。</p>
+      <p className="muted center">{t('FSRS 会根据每次回忆的难度，安排下一次复习时间。')}</p>
     </>
   )
 }

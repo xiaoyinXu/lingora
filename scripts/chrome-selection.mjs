@@ -74,6 +74,8 @@ try {
   await page.addInitScript(() => {
     if (window === top) return
     window.lingora = {
+      language: async () => 'en',
+      onLanguage: () => () => {},
       listenSelection(fn) {
         window.deliver = fn
         return () => {}
@@ -144,12 +146,12 @@ try {
   }
   await shot('word')
   assert.deepEqual((await state()).events, [])
-  await frame.getByRole('button', { name: '加入单词本' }).click()
-  await frame.getByText('已加入单词本').waitFor()
+  await frame.getByRole('button', { name: 'Save to Vocabulary' }).click()
+  await frame.getByText('Saved to Vocabulary').waitFor()
   assert.equal((await state()).saved[0].front, 'deliberate')
   await shot('sentence')
   if (live) {
-    await frame.getByRole('button', { name: 'AI 英译中' }).click()
+    await frame.getByRole('button', { name: 'To Chinese' }).click()
     await frame.locator('.selectionAnswer,.helperMessage').waitFor({ timeout: 100000 })
     const translation = await frame.locator('.selectionAnswer').innerText()
     assert.match(translation, /\p{Script=Han}/u)
@@ -158,7 +160,7 @@ try {
     await page.screenshot({ path: 'screenshots/chrome-translation.png' })
   }
   await shot('chinese')
-  await panel.getByRole('button', { name: '关闭' }).click()
+  await panel.getByRole('button', { name: 'Close' }).click()
   await panel.waitForFunction(() => window.captured === null)
   const point = { x: 100, y: 160 }
   for (const prefs of [
@@ -179,7 +181,7 @@ try {
   await emit('deliberate', point)
   const toolbar = await receive()
   assert.ok(!toolbar.auto && toolbar.saved)
-  await panel.getByRole('button', { name: '查词', exact: true }).click()
+  await panel.getByRole('button', { name: 'Look up', exact: true }).click()
   await panel.locator('.sense').waitFor()
   assert.match(await panel.locator('.sense').innerText(), /深思熟虑/)
   console.log('Saved, dismissed, disabled, excluded, service and toolbar checks passed')

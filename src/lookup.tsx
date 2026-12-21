@@ -1,3 +1,4 @@
+import { useLanguage } from './language'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   Search,
@@ -10,19 +11,22 @@ import {
   CornerDownLeft,
 } from 'lucide-react'
 import { api, useUI, request, Icon, Speak, Save, Busy, CopyText } from './shared'
+import { quickTarget } from '../desktop/quick'
 import type { Entry, Reply } from '../desktop/store'
 
-const forms: Record<string, string> = {
-  p: '过去式',
-  d: '过去分词',
-  i: '现在分词',
-  '3': '第三人称单数',
-  r: '比较级',
-  t: '最高级',
-  s: '复数',
-  '0': '原形',
-}
 function Definition({ entry }: { entry: Entry }) {
+  const { t } = useLanguage()
+
+  const forms: Record<string, string> = {
+    p: t('过去式'),
+    d: t('过去分词'),
+    i: t('现在分词'),
+    '3': t('第三人称单数'),
+    r: t('比较级'),
+    t: t('最高级'),
+    s: t('复数'),
+    '0': t('原形'),
+  }
   const { navigate } = useUI()
   const changes = entry.exchange
     .split('/')
@@ -40,13 +44,13 @@ function Definition({ entry }: { entry: Entry }) {
       )}
       {!!entry.translation && entry.definition && (
         <>
-          <h4>英文释义</h4>
+          <h4>{t('英文释义')}</h4>
           <div className="english">{entry.definition}</div>
         </>
       )}
       {!!changes.length && (
         <>
-          <h4>词形变化</h4>
+          <h4>{t('词形变化')}</h4>
           <div className="forms">
             {changes.map(([k, v]) => (
               <span key={k}>
@@ -60,8 +64,12 @@ function Definition({ entry }: { entry: Entry }) {
   )
 }
 export function Lookup({ initial = '', quick = false }: { initial?: string; quick?: boolean }) {
+  const { language, t, message: localize } = useLanguage()
+
   const { navigate, data } = useUI()
   const input = useRef<HTMLInputElement>(null)
+  const multiline = useRef<HTMLTextAreaElement>(null)
+  const [translated, setTranslated] = useState<'en' | 'zh'>()
   const [query, setQuery] = useState(initial)
   const [term, setTerm] = useState('')
   const [result, setResult] = useState<Reply>({})
@@ -71,28 +79,51 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
   const [error, setError] = useState('')
   const seq = useRef(0)
   const { entry, answer } = result
+  const intent = quick ? quickTarget(query) : 'word'
+  const exact = choices.some((c) => c.toLowerCase() === query.trim().toLowerCase())
+  const translateHint =
+    quick &&
+    (translated || intent === 'en' || intent === 'zh' || (intent === 'phrase' && !entry && !exact))
+  const direction = (translated ?? intent) === 'en' ? t('中译英') : t('英译中')
   const front = entry?.word || term
   const recent = [
     ...new Set(data.events.filter((x) => x.type === 'lookup').map((x) => x.source)),
   ].slice(0, 6)
-  async function lookup(raw: string) {
+  async function lookup(raw: string, forceTranslate = false, fromDictionary = false) {
     const text = raw.trim()
-    if (!text) return
+    if (!text || (busy && text === term)) return
+    if (text.length > (quick ? 5000 : 160)) {
+      setError(t('输入过长，请缩短后重试。'))
+      return
+    }
     const id = ++seq.current
     setChoices([])
     setQuery(text)
     setError('')
+    setTerm(text)
+    select(-1)
+    setResult({})
+    setTranslated(undefined)
     setBusy(false)
     try {
-      const reply = await request({ op: 'lookup', text })
-      if (id === seq.current) {
-        setResult(reply)
-        setTerm(text)
-        setChoices([])
-        select(-1)
+      const target = quick && !fromDictionary ? quickTarget(text, forceTranslate) : 'word'
+      if (target === 'word' || target === 'phrase') {
+        const reply = await request({ op: 'lookup', text })
+        if (id !== seq.current) return
+        if (target === 'word' || reply.entry || reply.answer) {
+          setResult(reply)
+          return
+        }
       }
+      const task = target === 'en' ? 'en' : 'zh'
+      setTranslated(task)
+      setBusy(true)
+      const reply = await request({ op: 'ai', task, text })
+      if (id === seq.current) setResult(reply)
     } catch (e) {
       if (id === seq.current) setError((e as Error).message)
+    } finally {
+      if (id === seq.current) setBusy(false)
     }
   }
   useEffect(() => {
@@ -100,13 +131,14 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
     if (quick)
       return api.listen((event) => {
         if (event === 'focus') {
-          input.current?.focus()
-          input.current?.select()
+          multiline.current?.focus()
+          multiline.current?.select()
         }
       })
   }, [initial])
   useEffect(() => {
-    if (!query.trim() || query === term) return
+    if (!query.trim() || query === term || query.length > 160 || intent === 'en' || intent === 'zh')
+      return
     let live = true
     const handle = setTimeout(() => {
       request({ op: 'suggest', text: query })
@@ -119,7 +151,7 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
       live = false
       clearTimeout(handle)
     }
-  }, [query, term])
+  }, [query, term, intent])
   async function explain() {
     const id = ++seq.current
     setBusy(true)
@@ -137,22 +169,25 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
     seq.current++
     setQuery(text)
     setTerm('')
+    setTranslated(undefined)
     setResult({})
     setError('')
     setBusy(false)
     select(-1)
     setChoices([])
   }
-  function keys(e: React.KeyboardEvent<HTMLInputElement>) {
+  function keys(e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (choices.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault()
       select((i) => Math.max(-1, Math.min(choices.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))))
     }
     if (e.key === 'Escape') setChoices([])
     if (e.key === 'Enter') {
+      if (quick && e.shiftKey) return
       e.preventDefault()
-      void lookup(choices[selected] || query)
+      if (quick && (e.metaKey || e.ctrlKey)) void lookup(query, true)
+      else void lookup(choices[selected] || query, false, !!choices[selected])
     }
   }
   const meaning = entry?.translation || entry?.definition || answer
@@ -160,67 +195,146 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
     <div className={'lookup ' + (quick ? 'quick' : '')}>
       <div className="searchbox">
         <Search />
-        <input
-          ref={input}
-          autoFocus
-          maxLength={160}
-          placeholder="输入英文单词或短语"
-          value={query}
-          onChange={(e) => change(e.target.value)}
-          onKeyDown={keys}
-        />
+        {quick ? (
+          <textarea
+            ref={multiline}
+            rows={1}
+            autoFocus
+            maxLength={5000}
+            aria-label={t('快捷查词与翻译')}
+            placeholder={t('查单词、短语，或输入中英文句子翻译')}
+            value={query}
+            onChange={(e) => change(e.target.value)}
+            onKeyDown={keys}
+          />
+        ) : (
+          <input
+            ref={input}
+            autoFocus
+            maxLength={160}
+            placeholder={t('输入英文单词或短语')}
+            value={query}
+            onChange={(e) => change(e.target.value)}
+            onKeyDown={keys}
+          />
+        )}
         {query && (
           <Icon
-            label="清空"
+            label={t('清空')}
             onClick={() => {
               change('')
-              input.current?.focus()
+              ;(quick ? multiline.current : input.current)?.focus()
             }}
           >
             <X />
           </Icon>
         )}
-        <button onClick={() => lookup(query)} aria-label="查询" className="primary">
+        <button
+          onClick={() => lookup(query)}
+          aria-label={translateHint ? t('翻译') : t('查询')}
+          disabled={busy}
+          className="primary"
+        >
           {quick ? (
-            <CornerDownLeft size={17} />
+            <>
+              {translateHint && direction}
+              <CornerDownLeft size={17} />
+            </>
           ) : (
             <>
-              查词 <ArrowRight size={16} />
+              {language === 'en' ? t('查询') : t('查词')} <ArrowRight size={16} />
             </>
           )}
         </button>
       </div>
       <div className="lookupBody">
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error">{localize(error)}</div>}
         {!term && !!choices.length && (
           <div className="panel suggestions">
             {choices.map((c, i) => (
-              <button className={selected === i ? 'chosen' : ''} key={c + i} onClick={() => lookup(c)}>
+              <button
+                className={selected === i ? 'chosen' : ''}
+                key={c + i}
+                onClick={() => lookup(c, false, true)}
+              >
                 {c}
                 <ArrowUpRight size={15} />
               </button>
             ))}
           </div>
         )}
-        {!term && !choices.length && (
+        {!term && !choices.length && translateHint && (
+          <div className="quickHint">
+            <Languages size={24} />
+            <b>
+              {t('按回车')}
+              {direction}
+            </b>
+            <span>{t('未命中本地缓存时，会将原文发送给 Codex。')}</span>
+            <span>
+              {t('⇧ ↵ 换行　·')}　{query.length} / 5000
+            </span>
+          </div>
+        )}
+        {!term && !choices.length && !translateHint && (
           <div className="panel prompts">
             <div className="row">
               <BookOpen size={18} />
-              {recent.length ? '最近查词' : '试试这些词'}
+              {recent.length ? t('最近查词') : t('试试这些词')}
             </div>
             <div className="chips">
               {(recent.length ? recent : ['resilient', 'serendipity', 'clarify', 'figure out']).map(
                 (c) => (
-                  <button key={c} onClick={() => lookup(c)}>
+                  <button key={c} onClick={() => lookup(c, false, true)}>
                     {c}
                   </button>
                 ),
               )}
             </div>
-            {!quick && <p>离线词典 · ECDICT　770,611 条词条</p>}
+            {!quick && <p>{t('离线词典 · ECDICT　770,611 条词条')}</p>}
           </div>
         )}
-        {term && (
+        {translated && (
+          <section className="quickTranslation">
+            <div className="row">
+              <Languages size={17} />
+              {direction}
+              <span className="grow" />
+              <Speak text={term} />
+              <CopyText text={term} />
+            </div>
+            <div className="quickSource">{term}</div>
+            <div className="quickOutput">
+              {busy ? (
+                <span className="row">
+                  <Busy />
+                  {t('正在翻译…')}
+                </span>
+              ) : answer ? (
+                <>
+                  <div className="row">
+                    <Sparkles size={16} />
+                    {result.cached ? t('本地缓存') : t('Codex 翻译')}
+                    <div className="grow" />
+                    <Speak text={answer} />
+                    <CopyText text={answer} />
+                    <Save
+                      kind="sentence"
+                      front={translated === 'en' ? answer : term}
+                      back={translated === 'en' ? term : answer}
+                    />
+                  </div>
+                  <div className="quickAnswer">{answer}</div>
+                </>
+              ) : (
+                <button className="soft" onClick={() => lookup(term, true)}>
+                  {t('重试翻译')}
+                </button>
+              )}
+            </div>
+          </section>
+        )}
+        {term && !translated && (
           <div className="panel detail">
             <div className="row">
               <h2>{front}</h2>
@@ -229,11 +343,15 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
               {meaning && <Save front={front} back={meaning} kind="word" />}
             </div>
             {entry?.phonetic && <div className="ipa">/{entry.phonetic}/</div>}
-            {entry ? <Definition entry={entry} /> : <p>离线词典中没有找到这个词。可以试试 AI 讲解。</p>}
+            {entry ? (
+              <Definition entry={entry} />
+            ) : (
+              <p>{t('离线词典中没有找到这个词。可以试试 AI 讲解。')}</p>
+            )}
             {answer ? (
               <div className="aiAnswer">
                 <div className="row">
-                  <Sparkles size={17} /> AI 讲解
+                  <Sparkles size={17} /> {t('AI 讲解')}
                   <div className="grow" />
                   <CopyText text={answer} />
                 </div>
@@ -243,12 +361,17 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
               <div className="row buttons">
                 <button className="soft" disabled={busy} onClick={explain}>
                   {busy ? <Busy /> : <Sparkles size={16} />}
-                  {busy ? '正在讲解…' : 'AI 深度讲解'}
+                  {busy ? t('正在讲解…') : t('AI 深度讲解')}
                 </button>
-                {!quick && (
+                {quick ? (
+                  <button className="plain" onClick={() => lookup(term, true)}>
+                    <Languages size={16} />
+                    {t('翻译')}
+                  </button>
+                ) : (
                   <button className="plain" onClick={() => navigate('translate', term)}>
                     <Languages size={16} />
-                    翻译
+                    {t('翻译')}
                   </button>
                 )}
               </div>
@@ -258,9 +381,13 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
       </div>
       {quick && (
         <footer>
-          <span>↵ 查词　 esc 关闭</span>
-          <button onClick={() => api.window('main', term)}>
-            打开 Lingora <ArrowUpRight size={14} />
+          <span>
+            {translateHint ? t('↵ 翻译　⇧ ↵ 换行') : t('↵ 查词　⌘ ↵ 翻译')}　 {t('esc 关闭')}
+          </span>
+          <button
+            onClick={() => api.window(translateHint ? 'translation' : 'main', term || query.trim())}
+          >
+            {t('打开 Lingora')} <ArrowUpRight size={14} />
           </button>
         </footer>
       )}

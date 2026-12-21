@@ -1,3 +1,4 @@
+import { type Language, type Message, translate } from './language.js'
 import type { AISettings } from './ai-settings.js'
 import { SelectionAssistant } from './assistant.js'
 import { validateSelection, type SelectionSettings } from './selection.js'
@@ -29,7 +30,7 @@ const speech = new MacSpeech(testing ? profileDir : undefined)
 
 function makeWindow(small: boolean) {
   const win = new BrowserWindow({
-    title: 'Lingora · 语屿',
+    title: store.readLanguage() === 'en' ? 'Lingora' : 'Lingora · 语屿',
     show: false,
     backgroundColor: '#fcfcfa',
     ...(small
@@ -96,12 +97,13 @@ else
       store = new Store(file, join(root, 'resources/dictionary.db'))
     } catch (error) {
       dialog.showErrorBox(
-        '无法打开语屿数据库',
-        '请检查 ~/.lingora 的可用空间和访问权限。\n' + String(error),
+        'Could not open the Lingora database',
+        'Check free disk space and permissions for ~/.lingora.\n' + String(error),
       )
       app.quit()
       return
     }
+    ipcMain.handle('language', () => store.readLanguage())
     main = makeWindow(false)
     quick = makeWindow(true)
     assistant = new SelectionAssistant(main, store, testing)
@@ -149,21 +151,32 @@ else
         voice?: Pronunciation,
         selection?: SelectionSettings,
         ai?: AISettings,
+        language?: Language,
       ) => {
         if (sender !== main.webContents) throw Error('只能在主窗口修改设置。')
         const prefs = voice === undefined ? undefined : validate((await speech.voices()).options, voice)
         const helper = selection === undefined ? undefined : validateSelection(selection)
         const current = shortcut.status()
         if (key === undefined || (key === current.accelerator && current.registered)) {
-          store.savePreferences(undefined, prefs, helper, ai)
-        } else shortcut.change(key, (next) => store.savePreferences(next, prefs, helper, ai))
-        if (helper) assistant.configure()
+          store.savePreferences(undefined, prefs, helper, ai, language)
+        } else shortcut.change(key, (next) => store.savePreferences(next, prefs, helper, ai, language))
+        if (helper || language !== undefined) assistant.configure()
+        if (language !== undefined) {
+          updateMenu()
+          card.setLanguage(language)
+          for (const win of BrowserWindow.getAllWindows()) win.webContents.send('language', language)
+        }
         return shortcut.status()
       },
     )
     ipcMain.on('window', (_, action, word) => {
       if (action === 'hide') quick.hide()
       if (action === 'quick') toggleQuick()
+      if (action === 'translation' && typeof word === 'string' && word.trim() && word.length <= 5000) {
+        quick.hide()
+        present(main)
+        main.webContents.send('ui', 'translate:' + word)
+      }
       if (action === 'main') {
         quick.hide()
         present(main)
@@ -171,76 +184,86 @@ else
           main.webContents.send('ui', 'lookup:' + word)
       }
     })
-    card = new DesktopCard(store, testing)
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate([
-        {
-          label: app.name,
-          submenu: [
-            { role: 'about' },
-            { type: 'separator' },
-            {
-              id: 'settings',
-              label: '设置…',
-              accelerator: 'CommandOrControl+,',
-              click: () => {
-                quick.hide()
-                present(main)
-                main.webContents.send('ui', 'settings')
+    card = new DesktopCard(store, speech, testing)
+    function updateMenu() {
+      const language = store.readLanguage()
+      const t = (key: Message) => translate(language, key)
+      const previous = Menu.getApplicationMenu()?.getMenuItemById('desktopCard')
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate([
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about', label: t('关于 Lingora') },
+              { type: 'separator' },
+              {
+                id: 'settings',
+                label: t('设置…'),
+                accelerator: 'CommandOrControl+,',
+                click: () => {
+                  quick.hide()
+                  present(main)
+                  main.webContents.send('ui', 'settings')
+                },
               },
-            },
-            { type: 'separator' },
-            {
-              id: 'desktopCard',
-              type: 'checkbox',
-              label: '在桌面显示每日英语',
-              click: (item) => card.set(item, item.checked),
-            },
-            { type: 'separator' },
-            { role: 'services' },
-            { type: 'separator' },
-            { role: 'hide' },
-            { role: 'hideOthers' },
-            { role: 'unhide' },
-            { type: 'separator' },
-            { role: 'quit' },
-          ],
-        },
-        { role: 'editMenu' },
-        {
-          label: '学习数据',
-          submenu: [
-            {
-              label: '在访达中显示数据目录',
-              click: () => {
-                void shell.openPath(dirname(file))
+              { type: 'separator' },
+              {
+                id: 'desktopCard',
+                type: 'checkbox',
+                checked: previous?.checked ?? store.cardEnabled(),
+                enabled: previous?.enabled ?? true,
+                label: t('在桌面显示每日英语'),
+                click: (item) => card.set(item, item.checked),
               },
-            },
-            {
-              label: '如何迁移到新电脑',
-              click: () => {
-                void dialog.showMessageBox(main, {
-                  type: 'info',
-                  title: '迁移学习数据',
-                  message: '将 ~/.lingora 文件夹复制到新电脑',
-                  detail:
-                    '先在两台电脑上完全退出语屿（⌘Q）。复制整个 ~/.lingora 文件夹到新电脑的个人目录，保留文件夹名称。若目标位置已有学习数据，请先备份，直接替换不会合并记录。\n\n打开语屿后即可继续学习。Codex 需要单独登录。',
-                })
+              { type: 'separator' },
+              { role: 'services', label: t('服务') },
+              { type: 'separator' },
+              { role: 'hide', label: t('隐藏 Lingora') },
+              { role: 'hideOthers', label: t('隐藏其他') },
+              { role: 'unhide', label: t('显示全部') },
+              { type: 'separator' },
+              { role: 'quit', label: t('退出 Lingora') },
+            ],
+          },
+          { role: 'editMenu', label: t('编辑') },
+          {
+            label: t('学习数据'),
+            submenu: [
+              {
+                label: t('在访达中显示数据目录'),
+                click: () => {
+                  void shell.openPath(dirname(file))
+                },
               },
-            },
-          ],
-        },
-        {
-          label: '窗口',
-          submenu: [
-            { label: '主窗口', accelerator: 'CommandOrControl+1', click: () => present(main) },
-            { label: '快捷查词', accelerator: 'CommandOrControl+K', click: toggleQuick },
-            { role: 'minimize' },
-            { role: 'close' },
-          ],
-        },
-      ]),
-    )
+              {
+                label: t('如何迁移到新电脑'),
+                click: () => {
+                  void dialog.showMessageBox(main, {
+                    type: 'info',
+                    title: t('迁移学习数据'),
+                    message: t('将 ~/.lingora 文件夹复制到新电脑'),
+                    detail:
+                      language === 'en'
+                        ? 'Quit Lingora on both Macs (⌘Q). Copy the entire ~/.lingora folder to your new home folder, keeping its name. Back up any existing data first. Replacing a folder does not merge records.\n\nReopen Lingora and sign in to Codex separately.'
+                        : '先在两台电脑上完全退出语屿（⌘Q）。复制整个 ~/.lingora 文件夹到新电脑的个人目录，保留文件夹名称。若目标位置已有学习数据，请先备份，直接替换不会合并记录。\n\n打开语屿后即可继续学习。Codex 需要单独登录。',
+                  })
+                },
+              },
+            ],
+          },
+          {
+            label: t('窗口'),
+            submenu: [
+              { label: t('主窗口'), accelerator: 'CommandOrControl+1', click: () => present(main) },
+              { label: t('快捷查词'), accelerator: 'CommandOrControl+K', click: toggleQuick },
+              { role: 'minimize', label: t('最小化') },
+              { role: 'close', label: t('关闭窗口') },
+            ],
+          },
+        ]),
+      )
+    }
+    updateMenu()
     if (store.cardEnabled()) card.set(Menu.getApplicationMenu()!.getMenuItemById('desktopCard')!, true)
     const page = join(root, 'dist/index.html')
     await Promise.all([main.loadFile(page), quick.loadFile(page, { hash: 'quick' })])

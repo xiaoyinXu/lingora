@@ -1,3 +1,4 @@
+import { useLanguage } from './language'
 import React, { useEffect, useState } from 'react'
 import { Volume2, Square } from 'lucide-react'
 import { api } from './shared'
@@ -12,6 +13,8 @@ export function PronunciationPanel({
   settings: VoiceSettings
   update: (value: Pronunciation) => void
 }) {
+  const { t } = useLanguage()
+
   const { options, current } = settings
   const { accent, voices, rate } = current
   const available = options[accent]
@@ -38,7 +41,7 @@ export function PronunciationPanel({
     try {
       await api.speak(sample, current)
     } catch {
-      warn('试听失败，请重新选择音色，或检查系统语音是否已安装。')
+      warn(t('试听失败，请重新选择音色，或检查系统语音是否已安装。'))
     } finally {
       play(false)
     }
@@ -46,7 +49,7 @@ export function PronunciationPanel({
   return (
     <section className="pronunciation">
       <div className="row">
-        <b>英语口音</b>
+        <b>{t('英语口音')}</b>
         <div className="grow" />
         <div className="accents">
           {accents.map((locale) => (
@@ -56,13 +59,13 @@ export function PronunciationPanel({
               disabled={!options[locale].length}
               onClick={() => edit({ accent: locale })}
             >
-              {locale === 'en_US' ? '美音' : '英音'}
+              {locale === 'en_US' ? t('美音') : t('英音')}
             </button>
           ))}
         </div>
       </div>
       <div className="row voiceRow">
-        <label htmlFor="speaker">系统音色</label>
+        <label htmlFor="speaker">{t('系统音色')}</label>
         <div className="grow" />
         <select
           id="speaker"
@@ -70,7 +73,7 @@ export function PronunciationPanel({
           disabled={!available.length}
           onChange={(e) => edit({ voices: { ...voices, [accent]: e.target.value } })}
         >
-          {!available.length && <option>未安装</option>}
+          {!available.length && <option>{t('未安装')}</option>}
           {available.map((name) => (
             <option key={name} value={name}>
               {name}
@@ -79,11 +82,11 @@ export function PronunciationPanel({
         </select>
       </div>
       <p className="muted">
-        {available.length === 1 ? '此口音仅安装了一个音色。' : '音色来自本机。'}可在 macOS「系统设置 →
-        辅助功能」中添加语音，重新打开设置后生效。
+        {available.length === 1 ? t('此口音仅安装了一个音色。') : t('音色来自本机。')}
+        {t('可在 macOS「系统设置 → 辅助功能」中添加语音，重新打开设置后生效。')}
       </p>
       <div className="row">
-        <label htmlFor="rate">语速</label>
+        <label htmlFor="rate">{t('语速')}</label>
         <div className="grow" />
         <output htmlFor="rate">{rate.toFixed(2)}×</output>
       </div>
@@ -94,7 +97,7 @@ export function PronunciationPanel({
         max="1.5"
         step="0.05"
         value={rate}
-        aria-valuetext={rate.toFixed(2) + ' 倍速'}
+        aria-valuetext={rate.toFixed(2) + t(' 倍速')}
         onChange={(e) => edit({ rate: Number(e.target.value) })}
       />
       <div className="row muted speedLabels">
@@ -104,11 +107,11 @@ export function PronunciationPanel({
       </div>
       <div className="sample settingCard">
         <div className="row">
-          <b>发音试听</b>
+          <b>{t('发音试听')}</b>
           <div className="grow" />
           <button className="soft" disabled={!available.length} onClick={listen}>
             {playing ? <Square size={14} fill="currentColor" /> : <Volume2 size={16} />}
-            {playing ? '停止' : '试听'}
+            {playing ? t('停止') : t('试听')}
           </button>
         </div>
         <p>{sample}</p>

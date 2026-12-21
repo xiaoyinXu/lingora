@@ -13,7 +13,7 @@ import type { Store } from './store.js'
 
 type Gesture = Point & Target & { kind: 'gesture' | 'hotkey' | 'service'; text?: string; pid: number }
 type Native = {
-  configure(enabled: boolean, watch: boolean, test?: boolean): void
+  configure(enabled: boolean, watch: boolean, test?: boolean, chinese?: boolean): void
   front(): string
   poll(): string | null
   selected(pid: number, x: number, y: number): void
@@ -159,7 +159,12 @@ export class SelectionAssistant {
     this.prefs = this.store.readSelection()
     this.watching = this.shouldWatch()
     clearInterval(this.polling)
-    this.native?.configure(this.prefs.enabled, this.watching, this.testing)
+    this.native?.configure(
+      this.prefs.enabled,
+      this.watching,
+      this.testing,
+      this.store.readLanguage() === 'zh-CN',
+    )
     if (this.prefs.enabled && this.native && !this.testing) {
       this.polling = setInterval(() => {
         const value = this.native?.poll()
