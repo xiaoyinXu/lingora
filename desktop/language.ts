@@ -197,6 +197,7 @@ const english = {
   输入英文单词或短语: 'Enter an English word or phrase',
   翻译: 'Translate',
   拖动浮窗: 'Drag to move',
+  '拖动浮窗，双击恢复自动大小': 'Drag to move, double-click for automatic size',
   固定浮窗: 'Pin window',
   取消固定: 'Unpin window',
   展开阅读: 'Expand for reading',

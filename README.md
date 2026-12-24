@@ -112,7 +112,7 @@ The Services menu is also available in other modes. The global shortcut tries to
 - **Summarize** produces a Chinese summary.
 - **Chat** quotes the selection. Press Enter to send a question or Shift+Enter for a new line. Switching actions preserves results and chat for the current selection.
 
-Drag the six-dot handle to move the panel. Drag any edge or corner to resize it. Releasing the pointer saves the size in SQLite for subsequent expanded views. The initial action menu starts compact. Double-click an edge or corner to restore automatic sizing. The diagonal arrows temporarily expand the panel for reading.
+Drag any of the four borders or an empty area of the toolbar to move the panel. Drag a corner to resize it. Releasing the pointer saves the size in SQLite for subsequent expanded views. The initial action menu starts compact. Double-click an edge or corner to restore automatic sizing. The diagonal arrows temporarily expand the panel for reading.
 
 Click the **pin** to keep the current content when you switch windows, scroll, or make another selection. Click again to unpin. The close button and Esc while focused always dismiss the panel. Pinning ends when the panel closes.
 

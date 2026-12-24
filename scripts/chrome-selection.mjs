@@ -193,10 +193,10 @@ try {
   }
   async function dragPanel() {
     const { bounds, area } = await geometry()
-    const grip = panel.locator('.selectionGrip')
+    const grip = panel.locator('.edge-n')
     const box = await grip.boundingBox()
-    const x = Math.round(box.x + 10),
-      y = Math.round(box.y + 10)
+    const x = Math.round(box.x + box.width / 2),
+      y = Math.round(box.y + box.height / 2)
     const to = { x: area.x + (bounds.x === area.x + 50 ? 120 : 50), y: area.y + 60 }
     await panel.mouse.move(x, y)
     await panel.mouse.down()

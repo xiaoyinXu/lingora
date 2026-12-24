@@ -9,7 +9,6 @@ import {
   BookOpen,
   Check,
   Languages,
-  GripVertical,
   Pin,
   Maximize2,
   Minimize2,
@@ -247,7 +246,27 @@ function SelectionChat({ text, visible }: { text: string; visible: boolean }) {
 
 type View = 'menu' | 'lookup' | 'translate' | 'summary' | 'chat'
 type Result = 'explain' | 'translate' | 'summary'
-function ResizeHandles({
+
+function usePanelDrag(id: number): React.HTMLAttributes<HTMLDivElement> {
+  const drag = useRef<{ x: number; y: number; pointer: number } | null>(null)
+  return {
+    onPointerDown(e) {
+      if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest('button')) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      drag.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId }
+    },
+    onPointerMove(e) {
+      const offset = drag.current
+      if (offset?.pointer === e.pointerId && e.buttons & 1)
+        api.movePanel(id, Math.round(e.screenX - offset.x), Math.round(e.screenY - offset.y))
+    },
+    onLostPointerCapture() {
+      drag.current = null
+    },
+  }
+}
+
+function PanelEdges({
   id,
   onResize,
   onReset,
@@ -257,6 +276,7 @@ function ResizeHandles({
   onReset: () => void
 }) {
   const { t } = useLanguage()
+  const move = usePanelDrag(id)
   const start = useRef<{
     pointer: number
     x: number
@@ -267,7 +287,15 @@ function ResizeHandles({
   } | null>(null)
   return (
     <>
-      {edges.map((edge) => (
+      {edges.map((edge) => edge.length === 1 ? (
+        <div
+          key={edge}
+          className={'moveEdge edge-' + edge}
+          title={t('拖动浮窗，双击恢复自动大小')}
+          onDoubleClick={onReset}
+          {...move}
+        />
+      ) : (
         <div
           key={edge}
           className={'resizeEdge edge-' + edge}
@@ -328,7 +356,7 @@ function SelectionView({ item }: { item: SelectionPayload }) {
   const [note, write] = useState('')
   const [message, notify] = useState('')
   const [reading, read] = useState('')
-  const drag = useRef<{ x: number; y: number; pointer: number } | null>(null)
+  const toolbarDrag = usePanelDrag(id)
   const body = useRef<HTMLDivElement>(null)
   const [pinned, pin] = useState(false)
   const [hasSize, remember] = useState(item.hasSize)
@@ -446,27 +474,6 @@ function SelectionView({ item }: { item: SelectionPayload }) {
       notify((e as Error).message)
     }
   }
-  const handle = (
-    <div
-      className="selectionGrip"
-      title={t('拖动浮窗')}
-      onPointerDown={(e) => {
-        if (e.button !== 0 || !e.isPrimary) return
-        e.currentTarget.setPointerCapture(e.pointerId)
-        drag.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId }
-      }}
-      onPointerMove={(e) => {
-        const offset = drag.current
-        if (offset?.pointer === e.pointerId && e.buttons & 1)
-          api.movePanel(id, Math.round(e.screenX - offset.x), Math.round(e.screenY - offset.y))
-      }}
-      onLostPointerCapture={() => {
-        drag.current = null
-      }}
-    >
-      <GripVertical size={17} />
-    </div>
-  )
   const audio = (value: string, label = t('朗读')) => (
     <Icon label={reading === value ? t('停止朗读') : label} onClick={() => play(value)}>
       {reading === value ? <Square size={14} /> : <Volume2 />}
@@ -502,8 +509,12 @@ function SelectionView({ item }: { item: SelectionPayload }) {
       ref={body}
     >
       <section className="bubblePanel">
-        <div className="row selectionBar" role="toolbar" aria-label={t('划词菜单')}>
-          {handle}
+        <div
+          className="row selectionBar"
+          role="toolbar"
+          aria-label={t('划词菜单')}
+          {...toolbarDrag}
+        >
           {word && (
             <Icon
               label={language === 'en' ? t('查询') : t('查词')}
@@ -533,7 +544,7 @@ function SelectionView({ item }: { item: SelectionPayload }) {
             <MessagesSquare size={16} />
             <span>{t('对话')}</span>
           </button>
-          <div className="grow" />
+          <div className="grow" title={t('拖动浮窗')} />
           {expanded && (
             <Icon
               label={mode === 'reader' ? t('还原窗口') : t('展开阅读')}
@@ -671,15 +682,15 @@ function SelectionView({ item }: { item: SelectionPayload }) {
           </div>
         )}
       </section>
-        <ResizeHandles
-          id={id}
-          onResize={manualResize}
-          onReset={() => {
-            api.panel('reset', id)
-            remember(false)
-            setLayout('auto')
-          }}
-        />
+      <PanelEdges
+        id={id}
+        onResize={manualResize}
+        onReset={() => {
+          api.panel('reset', id)
+          remember(false)
+          setLayout('auto')
+        }}
+      />
     </div>
   )
 }

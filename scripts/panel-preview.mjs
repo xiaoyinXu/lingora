@@ -86,6 +86,27 @@ try {
     mkdirSync('screenshots', { recursive: true })
     writeFileSync('screenshots/' + name + '.png', Buffer.from(png, 'base64'))
   }
+  async function move(selector) {
+    const before = await bounds()
+    const handle = panel.locator(selector)
+    const box = await handle.boundingBox()
+    const x = Math.round(box.x + box.width / 2)
+    const y = Math.round(box.y + box.height / 2)
+    const target = { ...before, x: before.x + 12, y: before.y + 8 }
+    await panel.mouse.move(x, y)
+    assert.equal(await panel.evaluate(([x, y]) =>
+      getComputedStyle(document.elementFromPoint(x, y)).cursor, [x, y]), 'grab')
+    await panel.mouse.down()
+    // Replay screen coordinates because offscreen Electron has no OS cursor.
+    await handle.dispatchEvent('pointermove', {
+      buttons: 1,
+      pointerId: 1,
+      screenX: target.x + x,
+      screenY: target.y + y,
+    })
+    await panel.mouse.up()
+    assert.deepEqual(await bounds(), target, selector)
+  }
   async function resize(width, height) {
     const grip = panel.locator('.edge-se')
     const box = await grip.boundingBox()
@@ -125,7 +146,10 @@ try {
   await panel.waitForTimeout(450)
   assert.equal(await panel.locator('strong').innerText(), 'deliberate')
   await button('Unpin window').waitFor()
+  for (const side of ['n', 's', 'w', 'e']) await move('.edge-' + side)
   await resize(620, 365)
+  await move('.selectionBar .grow')
+  await move('.edge-w')
   await button('Expand for reading').click()
   await waitSize(760, 590)
   await button('Restore window').click()
@@ -134,6 +158,7 @@ try {
   await show('A new selection', 'gesture')
   await button('Pin window').waitFor()
   assert.ok((await bounds()).width < 392)
+  await move('.edge-s')
   await button('Chat').click()
   await waitSize(620, 365)
   await button('Pin window').click()
@@ -141,7 +166,7 @@ try {
   await button('Unpin window').click()
   await blur()
   await panel.locator('.selectionWrap').waitFor({ state: 'detached' })
-  console.log('Pin, blur, passive selection, close, compact toolbar, resize and restore passed')
+  console.log('Border and toolbar drag, pin, blur, passive selection, close, compact toolbar, resize and restore passed')
   if (process.argv.includes('--live')) {
     const passage =
       'There is a quiet kind of courage in changing your mind. It means letting go of the comfort of being right, long enough to see what you might have missed. Sometimes the most honest answer is simply, “I see it differently now.”'

@@ -1380,25 +1380,6 @@ nav .chosen:hover {
 .compact .bubblePanel {
   padding: 9px 10px;
 }
-.selectionGrip {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 29px;
-  flex: none;
-  color: #93a69f;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  border-radius: 6px;
-}
-.selectionGrip:hover {
-  background: var(--soft);
-  color: var(--green);
-}
-.selectionGrip:active {
-  cursor: grabbing;
-}
 .selectionPair {
   margin: 10px -16px 0;
   padding: 7px 16px 2px;
@@ -1679,23 +1660,38 @@ nav .chosen:hover {
     display: none;
   }
 }
+.selectionBar,
+.moveEdge {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.selectionBar:active:not(:has(button:active)),
+.moveEdge:active {
+  cursor: grabbing;
+}
+.selectionWrap:has(.moveEdge:hover, .moveEdge:active) .bubblePanel {
+  border-color: var(--green);
+}
+.moveEdge,
 .resizeEdge {
   position: absolute;
   z-index: 2;
+}
+.resizeEdge {
   user-select: none;
   touch-action: none;
 }
+/* Center the drag strips on the visible border, inside the native window rim. */
 .edge-n, .edge-s {
-  height: 10px;
-  left: 24px;
-  right: 24px;
-  cursor: ns-resize;
+  height: 12px;
+  left: 26px;
+  right: 26px;
 }
 .edge-e, .edge-w {
-  width: 10px;
-  top: 24px;
-  bottom: 24px;
-  cursor: ew-resize;
+  width: 12px;
+  top: 26px;
+  bottom: 26px;
 }
 .edge-n { top: 5px; }
 .edge-s { bottom: 5px; }
