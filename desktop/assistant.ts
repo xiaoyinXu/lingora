@@ -6,6 +6,7 @@ import {
   excluded,
   panelBounds,
   resizeBounds,
+  minPanel,
   edges,
   type PanelSize,
   type ResizeEdge,
@@ -32,6 +33,7 @@ export class SelectionAssistant {
   private native?: Native
   private panel: BrowserWindow
   private pinned = false
+  private nativeResize = false
   private moved?: Point
   private position: Point = { x: 0, y: 0 }
   private serial = 0
@@ -63,7 +65,11 @@ export class SelectionAssistant {
       frame: false,
       transparent: true,
       type: 'panel',
-      resizable: false,
+      resizable: true,
+      minWidth: minPanel.width,
+      minHeight: 58,
+      maximizable: false,
+      fullscreenable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
       hasShadow: false,
@@ -83,6 +89,23 @@ export class SelectionAssistant {
     this.panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     this.panel.webContents.on('will-navigate', (e) => e.preventDefault())
     this.panel.on('blur', () => this.dismissPassive())
+    // macOS can claim the outside border before Chromium receives a pointer event.
+    // Only user-driven resizing emits will-resize. Auto layout must never be saved.
+    this.panel.on('will-resize', () => {
+      if (!this.active || this.nativeResize) return
+      this.nativeResize = true
+      this.panel.webContents.send('selection-manual', this.active.id)
+    })
+    this.panel.on('resized', () => {
+      if (!this.active || !this.nativeResize) return
+      this.nativeResize = false
+      const current = this.panel.getBounds()
+      const area=screen.getDisplayMatching(current).workArea
+      const next=panelBounds(current,area,Math.max(minPanel.height,current.height),current.width,true,true)
+      this.moved=next
+      this.panel.setBounds(next)
+      this.store.writePanelSize(next)
+    })
     this.panel.on('close', (event) => {
       if (!this.stopping) {
         event.preventDefault()
@@ -136,6 +159,7 @@ export class SelectionAssistant {
           return
         }
         if (!this.active || this.active.id !== id) return
+        if (action === 'resize' && this.nativeResize) return
         if (action === 'pin' || action === 'unpin') this.pinned = action === 'pin'
         if (action === 'reset') this.store.writePanelSize()
         const manual = action === 'reader' || action === 'saved'
@@ -348,6 +372,7 @@ export class SelectionAssistant {
     if (!this.pinned) this.dismiss()
   }
   dismiss() {
+    this.nativeResize = false
     this.pinned = false
     clearTimeout(this.timer)
     this.pending = undefined

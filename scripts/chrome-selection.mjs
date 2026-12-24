@@ -141,6 +141,7 @@ try {
     window.lingora = {
       language: async () => 'en',
       onLanguage: () => () => {},
+      onManualResize: () => () => {},
       listenSelection(fn) {
         window.deliver = fn
         return () => {}

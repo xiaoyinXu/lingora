@@ -20,6 +20,11 @@ const api: Bridge = {
     ipcRenderer.invoke('save-settings', key, voice, selection, ai, language, daily),
   selectionInfo: (open) => ipcRenderer.invoke('selection-info', open),
   panel: (action, id, height, width) => ipcRenderer.send('selection-panel', action, id, height, width),
+  onManualResize: (fn) => {
+    const handler = (_event: unknown, id: number) => fn(id)
+    ipcRenderer.on('selection-manual', handler)
+    return () => ipcRenderer.off('selection-manual', handler)
+  },
   resizePanel: (id, edge, size, finish) => ipcRenderer.send('selection-resize', id, edge, size, finish),
   movePanel: (id, x, y) => ipcRenderer.send('selection-move', id, x, y),
   listenSelection: (fn) => {

@@ -342,8 +342,15 @@ function SelectionView({ item }: { item: SelectionPayload }) {
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [id])
-  const expanded = view !== 'menu'
-  const mode = expanded ? layout : 'auto'
+  const manualResize = () => {
+    remember(true)
+    setLayout('dragged')
+  }
+  useLayoutEffect(() => api.onManualResize(activeId => {
+    if (activeId === id) manualResize()
+  }), [id])
+  const mode = view === 'menu' && layout === 'saved' ? 'auto' : layout
+  const expanded = view !== 'menu' || mode === 'dragged'
   useLayoutEffect(() => {
     if (mode !== 'auto') {
       if (mode !== 'dragged') api.panel(mode, id)
@@ -480,7 +487,7 @@ function SelectionView({ item }: { item: SelectionPayload }) {
       <X />
     </Icon>
   )
-  const compact = view === 'menu' && !item.preview && !editing && !message
+  const compact = !expanded && !item.preview && !editing && !message
   const target = view === 'translate' || view === 'summary' ? view : undefined
   const error = errors[target ?? 'explain']
   return (
@@ -507,24 +514,24 @@ function SelectionView({ item }: { item: SelectionPayload }) {
             </Icon>
           )}
           <button
-            aria-pressed={view === 'translate'}
+            aria-label={t('翻译')} aria-pressed={view === 'translate'}
             title={t('发送所选文本至 Codex')}
             onClick={() => void ask('translate')}
           >
             <Languages size={16} />
-            {t('翻译')}
+            <span>{t('翻译')}</span>
           </button>
           <button
-            aria-pressed={view === 'summary'}
+            aria-label={t('总结')} aria-pressed={view === 'summary'}
             title={t('发送所选文本至 Codex')}
             onClick={() => void ask('summary')}
           >
             <ListCollapse size={16} />
-            {t('总结')}
+            <span>{t('总结')}</span>
           </button>
-          <button aria-pressed={view === 'chat'} onClick={() => select('chat')}>
+          <button aria-label={t('对话')} aria-pressed={view === 'chat'} onClick={() => select('chat')}>
             <MessagesSquare size={16} />
-            {t('对话')}
+            <span>{t('对话')}</span>
           </button>
           <div className="grow" />
           {expanded && (
@@ -547,6 +554,7 @@ function SelectionView({ item }: { item: SelectionPayload }) {
           </Icon>
           {close}
         </div>
+        {view === 'menu' && !item.preview && expanded && <div className="selectedPassage">{text}</div>}
         {view === 'menu' && item.preview && (
           <div className="row wordPreview">
             <button className="sense" onClick={() => void lookup()}>
@@ -663,20 +671,15 @@ function SelectionView({ item }: { item: SelectionPayload }) {
           </div>
         )}
       </section>
-      {expanded && (
         <ResizeHandles
           id={id}
-          onResize={() => {
-            remember(true)
-            setLayout('dragged')
-          }}
+          onResize={manualResize}
           onReset={() => {
             api.panel('reset', id)
             remember(false)
             setLayout('auto')
           }}
         />
-      )}
     </div>
   )
 }

@@ -66,7 +66,7 @@ export type SelectionInfo = { prefs: SelectionSettings; trusted: boolean; availa
 export type PanelSize = { width: number; height: number }
 export const edges = ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'] as const
 export type ResizeEdge = (typeof edges)[number]
-export const minPanel = { width: 392, height: 210 }
+export const minPanel = { width: 260, height: 148 }
 export function validPanelSize(size: PanelSize) {
   return (
     !!size &&

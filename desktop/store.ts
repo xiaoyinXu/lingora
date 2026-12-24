@@ -451,6 +451,7 @@ export type Bridge = {
     height?: number,
     width?: number,
   ) => void
+  onManualResize: (listener: (id: number) => void) => () => void
   resizePanel: (id: number, edge: ResizeEdge, size: PanelSize, finish: boolean) => void
   movePanel: (id: number, x: number, y: number) => void
   language: () => Promise<Language>

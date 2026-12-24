@@ -133,8 +133,8 @@ test('manual sizing anchors all eight handles and clamps to negative display coo
   })
   assert.deepEqual(resizeBounds(start, area, 'se', { width: -5, height: 1 }), {
     ...start,
-    width: 392,
-    height: 210,
+    width: 260,
+    height: 148,
   })
   assert.deepEqual(panelBounds({ x: -1100, y: 200 }, area, 2000, 2000, true, true), {
     x: -1432,
