@@ -1,138 +1,237 @@
 # Lingora · 语屿
 
-个人英语学习桌面应用，面向 Apple Silicon Mac。Electron 主进程负责 SQLite、全局快捷键和 Codex SDK，React 界面通过受限的 IPC 接口请求数据。无需另起服务。
+**English** · [简体中文](README.zh-CN.md)
 
-## 使用
+Lingora is an English learning app for Apple Silicon Macs. Press **⌥ Space** to look up a word or translate a sentence, save expressions you want to remember, and revisit them with spaced repetition. The dictionary, pronunciation, and reviews work offline.
 
-打开 `out/Lingora.app`。这是在本机生成的临时签名包，未做 Apple 公证。双击运行已生成的应用无需另装 Node 或 Python。AI 功能需要安装 Codex CLI、执行 `codex login` 并有可用网络与额度。
+[Quick start](#quick-start) · [Chrome extension](#chrome-extension) · [Selection assistant](#selection-assistant) · [Daily English](#daily-english) · [Data and migration](#data-and-migration) · [Development and testing](#development-and-testing)
 
-- 按 ⌥ Space 打开快捷查词和翻译。浮窗按内容自动调整高度，长结果可滚动。收起后清空输入和结果，查询历史只在主窗口展示。英文单词和收录的短语优先查本地词典，方向键可以选中候选。快捷查词与主窗口查词共用离线拼写纠错。输错字母时，候选会附上简短释义。回车时若有明确的匹配，会直接查正确词，可点击「改查原拼写」返回。已有词条优先保留，纠错不调用 Codex。输入或粘贴中英文句子后按回车，浮窗自动识别翻译方向，支持复制、朗读和双语收藏。未收录的多词表达也会进入翻译。⌘Enter 强制翻译，⇧Enter 换行，Esc 收起。上限为 5,000 字符，翻译未命中缓存时才发送原文给 Codex。浮窗的「打开 Lingora」可把原文带到主窗口。系统快捷键冲突时可在应用内按 ⌘K。应用不会自动读取剪贴板。
-- 每天首次运行、跨日或唤醒时检查本地日期，由 Codex SDK 自动生成每日一词和每日一句。默认聚焦哲学、个人成长和心理学，可按个人兴趣调整。点击书签即可加入单词本。
-- 查词页从本地 ECDICT 读取音标、释义、标签和词形。不同词条的字段完整度不同。点「AI 深度讲解」可获取额外释义、例句和辨析。
-- 中英翻译支持自动检测、手选方向和互换原文译文。划词助手、快捷查词和中英翻译共用本地语言检测。中英混排按整段的主要语言选择翻译方向，网址、邮箱和行内代码不参与正文判断。很短或两种语言占比接近的文本可能需要在主窗口手动选择原文语言。输入上限 5,000 字符，按 ⌘Enter 翻译。收藏时英文在卡片正面。
-- 收藏后即可复习。先尝试回忆，再显示答案，根据难度打分。ts-fsrs 根据结果安排后续复习。取消收藏会移除这张卡及其调度状态，历史事件保留。
-- AI 对话可用 Enter 发送，Shift+Enter 换行。「新对话」会清空上下文，旧记录仍保存在学习历史中。历史界面展示最近 500 条，筛选作用于这些记录。
-- 关窗口后应用仍驻留，按 ⌘Q 完全退出。
+## Quick start
 
-## 界面语言 / Language
-
-Lingora opens in English by default. Press ⌘, to open **Settings**, select **English** or **简体中文** in the top-right corner, then save.
-
-默认使用英文。按 ⌘, 打开设置，在右上角切换语言可预览，保存后立即同步到主窗口、快捷查词、划词助手和桌面卡片。取消会放弃本次更改。偏好保存在 `~/.lingora/lingora.db`，不影响词典释义、学习内容、翻译方向或发音设置。系统服务菜单和 WidgetKit 组件使用 macOS 的本地化设置。
-
-## 快捷键设置
-
-通过「Lingora → 设置…」、⌘, 或侧栏底部按钮打开设置。点击「更改快捷键」后按下组合键，点击「保存」立即生效。支持 ⌥、⌃ 或 ⇧⌘ 与字母、数字、空格的组合，可关闭全局快捷键或恢复默认 ⌥ Space。若注册失败，原绑定保留。设置写入 `~/.lingora/lingora.db`，换机时会一并迁移。应用内 ⌘K、⌘1、⌘Enter、Esc 和 ⌘, 保持固定。
-
-## Chrome 自动划词和右键菜单
-
-在 Chrome 选中文字，右键点「用语屿查词或翻译」（Look up with Lingora）。只注册一个菜单项，避免 Chrome 将多个操作折叠为子菜单。英文单词直接显示离线释义。英文短语、句子和中文默认直接翻译，可在「划词助手」中关闭。这个入口不依赖 macOS 辅助功能权限，仍遵守划词助手总开关和排除应用设置。
-
-首次在本机安装时，先运行 `pnpm run package:mac`，再运行 `node scripts/chrome-host.mjs`。退出旧 Lingora，打开 `out/Lingora.app`。进入 Chrome 的 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选中仓库下的 `chrome` 文件夹。更新扩展代码后在扩展管理页点重新加载。移动仓库后需重新注册本机程序并加载新路径。卸载时先从 Chrome 中移除扩展，再运行 `node scripts/chrome-host.mjs --remove`。
-
-首次使用时点击 Chrome 工具栏的 Lingora 图标，选择默认的「在所有网站开启」（Turn on for all sites），在 Chrome 提示中允许一次。扩展随即在已打开及新打开的普通 HTTP 和 HTTPS 网页上启用划词，重启 Chrome 后保留。若只想授权当前网站，可选第二个按钮「在本站开启」。已有右键功能不需要这项授权。
-
-保持 Lingora 运行，在划词助手中选择「智能识别」或「浮动工具栏」。双击单词或拖选文字即可弹出菜单，单纯选中不会请求 AI。全站开启后，可以在扩展弹窗中单独关闭当前主机名的 HTTP 和 HTTPS 网页，或直接关闭全站划词。这些开关控制 Chrome 扩展。如果已授予 Lingora 系统辅助功能权限，macOS 自动划词仍可独立工作。Chrome 内部页面、受限制的页面和内嵌框架不适用。
-
-扩展通过 `contextMenus` 和 `nativeMessaging` 连接本机程序。`activeTab` 和 `scripting` 用于在用户授权的网页启用划词。网站访问权限为可选权限。扩展使用 Chrome 本地存储记录网站规则和例外，启动时核对权限后恢复，不在扩展中存储选中文字。扩展只在获准的网页主文档监听鼠标选区，跳过输入框和可编辑区域。传给 Lingora 的内容仅含触发类型和选中文字，不传送页面地址，不使用剪贴板。Chrome 的本机程序注册文件仅允许本扩展 ID，通过用户目录下的本地套接字与 Lingora 通信。扩展图标上的感叹号表示调用失败，可悬停查看原因。
-
-## 划词助手
-
-在「Lingora → 设置… → 划词助手」中启用或关闭。默认智能识别，弹出延迟 300 ms，自动朗读关闭。「右键或快捷键查词时自动翻译」默认开启。通过 Chrome 右键菜单、macOS 服务或快捷键主动查询短语和句子时，会根据语言自动翻译。关闭后先显示操作菜单。延迟可设为 0–1500 ms。开启自动朗读后，命中词典时使用发音设置里的口音、音色和语速。排除应用可填写名称或 bundle ID，如 `Google Chrome, com.apple.Safari`。
-
-选中后，浮窗顶部提供「翻译」「总结」「对话」。点击翻译可看中英对照，原文和译文可分别朗读、复制、滚动。点击总结可查看中文摘要。点击对话会引用选区，输入问题后按 Enter 发送，Shift+Enter 换行。切换操作时保留本次选区的结果和对话。拖动左侧六个点可移动浮窗。展开后拖动任一边缘或四角即可调整大小，松手时自动保存到本机 SQLite。下次展开查词、翻译、总结或对话时沿用该尺寸，初始操作菜单始终保持紧凑。双击边缘或角落恢复自动大小。右上角的对角箭头可临时展开阅读，再点一次还原。
-
-点击图钉固定当前浮窗。固定时点击其他窗口、滚动或重新划词不会关闭或替换当前内容。再次点击可取消固定。关闭按钮和浮窗获得焦点时的 Esc 始终可用。固定状态不跨浮窗保留。
-
-- 智能识别。双击或拖选英文单词，菜单下还会预览离线释义。点击预览或书本图标可展开查词详情。
-- 浮动工具栏。选择单词后也只显示操作菜单。点击书本图标查词。
-- 仅右键服务。使用打包版，选中文字后右键 → 服务 → 用语屿查词或翻译。也可在来源应用的「服务」菜单查找。这个入口无需辅助功能权限，取决于来源应用是否支持 macOS 文本服务。其他模式中仍可主动调用服务。
-- 仅快捷键。选中文本后使用已设置的全局查词键，默认 ⌥ Space。未读到选区时回到普通快捷查词。
-
-跨应用自动划词和快捷键取词需要在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Lingora。可从设置里的「前往授权」打开，授权后返回检查状态，必要时重启应用。部分应用、网页渲染器或文档不提供可读选区，仍可使用服务或手动粘贴。更换临时签名包后可能需要重新授权。
-
-智能识别、浮动工具栏和仅快捷键模式下，按全局查词键也会尝试读取选区。未获辅助功能权限或没有选区时，回到普通快捷查词框。
-
-跨应用自动划词通过 macOS 辅助功能读取选区，跳过排除应用与系统标记的受保护文本框。单次最多 5,000 个字符。不会模拟复制。自动弹出释义不写入查询历史。主动查词、收藏、翻译、总结、讲解或发送问题会在本地记录。翻译、总结或讲解未命中缓存时，会发送所选文本给 Codex。划词对话只在发送问题时提交选区、当前问题和本次划词对话最近 6 轮内容。学习历史的「对话」可查看这些记录，不混入主窗口 AI 对话。
-
-## 每日英语
-
-按 ⌘, 打开「Settings → Daily English」（设置 → 每日英语）。默认难度为 B1–B2，采用哲思启发风格，主题包括哲学、个人成长和心理学。可调整难度、表达风格，多选主题或清空主题以取消限制。
-
-「自定义提示词」可用中文或英文填写，最多 2,000 个字符。可以分别描述选词偏好和句子风格。提示词与主题或风格冲突时优先采用提示词，同时保留指定难度、双语格式和卡片长度要求。清空提示词后只使用所选偏好和通用生成规则。「恢复默认」会重置本页，点击「保存」后生效。
-
-偏好保存在本机 SQLite 中。保存不会自动生成，也不会改变当前卡片。下次自动生成或点击换词、换句时，Lingora 会将偏好和提示词发送给 Codex。主窗口和桌面卡片共用这组设置。
-
-每天自动生成一组词句，使用「AI 设置」中的默认模型、推理强度和速度。主窗口和桌面卡片都可分别换词、换句。每次手动换新都会请求一次 Codex SDK，消耗相应额度，不设应用内次数上限。生成过程中保留原文，失败时可点该行的重试图标。使用本地日历日期和最近生成的词句避免重复，不发送查词、收藏和对话记录。默认按 B1–B2 难度生成，附音标、词性、中文释义、例句和句子翻译。
-
-词句校验通过后按日期存入 `~/.lingora/lingora.db` 的 `daily_lessons` 表。当天重启会恢复最后显示的词句。点「今天」恢复当日最初的组合，换语言或切换卡片视图也不会重新请求。此表独立于翻译和讲解缓存。生成失败时显示上次内容及日期，没有历史时显示重试提示。应用保持运行时会在失败后分别等待 15、60、240 分钟重试，也可手动重试。首次使用及重试需要 Codex 登录、网络和可用额度。
-
-## AI 设置
-
-用 ⌘, 打开「AI 设置」。默认配置为 GPT-6.3 Astra、Low、Fast Mode 开启。查词讲解和中英翻译跟随默认配置，AI 对话预设为 Medium、关闭 Fast，语法分析预设为 High、关闭 Fast。四个场景各自可以选择模型、推理强度和 Fast Mode。未单独设置的字段跟随默认配置，行尾箭头可将该行全部恢复为跟随默认。「恢复默认」还原整页预设，「保存」后从下次请求生效。主窗口、快捷查词和划词助手共用场景设置。划词总结使用「查词讲解」的配置，划词对话使用「AI 对话」的配置。在「中英翻译」输入英文后点「语法分析」即可查看句子结构和纠错建议。
-
-模型列表取自本机 Codex 的 models_cache.json，只显示可选模型以及 SDK 支持的推理档位。若没有本机目录，暂时使用内置 GPT-6.3 Astra 选项。目录可能与账号实时权限有差异。Fast Mode 开启时请求 priority 服务，可能增加额度消耗。关闭时不请求加速。应用使用独立的参数，不改写 Codex 全局配置。偏好随 ~/.lingora/lingora.db 迁移。
-
-本地缓存默认开启。查词讲解、翻译、总结和语法分析根据任务、原文、模型与推理强度复用结果。只修改 Fast Mode 可以复用之前的结果。关闭缓存会停止读取和写入缓存，保留已有内容与学习历史。对话始终不走缓存。
-
-## 发音设置
-
-用 ⌘, 打开「设置 → 发音」，选择美音或英音、当前口音的系统音色，以及 0.5–1.5 倍语速。默认使用美音 Samantha 和 1.0 倍语速（约 165 词/分钟）。英音优先 Daniel。点「试听」可在保存前听示例，取消会放弃本次修改。两种口音分别保留上次选择的音色。若迁移后原音色不可用，会自动选择已安装的可用音色。
-
-Lingora 通过 macOS 自带的 /usr/bin/say 在本机朗读，不调用 Codex。设置适用于所有已有的朗读按钮，包括快捷查词、今日学习、翻译、单词本、复习及对话。点击正在发音的停止图标可中断朗读。中文行优先使用系统中文音色。可在 macOS 系统设置的辅助功能中安装更多音色，重新打开发音设置可刷新列表。语音测试仅输出到临时文件，不播放声音。
-
-## 桌面卡片与 macOS 小组件
-
-**本机临时签名版**可在「Lingora → 在桌面显示每日英语」开启独立桌面卡片，默认关闭。卡片采用中号 SwiftUI 视图，主窗口关闭后可继续显示，完全退出 Lingora 时随之退出。该开关写入个人数据库。桌面卡片通过主进程接收生成的词句，不直接访问学习库。
-
-桌面卡片右上角可切换合览、单词和句子视图。单词视图额外显示例句。每行的圆箭头单独生成该行内容。书签按钮可收藏或取消收藏单词和句子，实心表示已收藏。喇叭朗读当前英文，再次点击即可停止。语音沿用「设置 → 发音」里的系统音色和语速。词句与收藏状态和主窗口同步。跨日会自动生成新内容，已收藏的词句保留在单词本中。
-
-**系统小组件的验证情况**　macOS 26.4 上的临时签名包已通过代码签名检查，PluginKit 能找到扩展，但系统小组件服务清除了它的描述信息。目前未确认能在系统图库中添加。若有可用的 Apple 签名身份，可设置环境变量 `LINGORA_SIGN_IDENTITY` 后重新运行 `pnpm run package:mac`，再验证图库。默认打包使用本机临时签名。
-
-`pnpm run package:mac` 使用 Swift 编译器和 macOS SDK 打包原生 WidgetKit 扩展，面向 macOS 14 及以上。源码开发模式不会加载该扩展。如系统接受扩展，先启动打包后的 Lingora.app，再在桌面按住 Control 点按墙纸，选择「编辑小组件」，搜索 Lingora 或「语屿」。选择小、中、大尺寸，点击添加。详见 [Apple 添加小组件指南](https://support.apple.com/zh-cn/guide/mac-help/mchl52be5da5/mac)。
-
-小号显示单词、中文释义和英文句子，中号增加音标与句子翻译，大号增加单词例句。两行的书签通过链接唤起 Lingora 收藏，重复点击不会取消收藏。链接仅允许添加最近 128 个本机生成快照中的词或句。取消收藏、手动换新及朗读可在独立桌面卡片和主窗口操作。WidgetKit 扩展只为 `~/.lingora/daily.json` 的当天内容快照申请单文件只读权限，不访问个人数据库。刷新由系统调度，可能晚于主窗口。完全退出应用后不会在后台生成新内容。运行 `pnpm run preview:widget` 可用测试样本验证卡片交互，或用 `sh scripts/widget-preview.sh ~/.lingora/daily.json` 渲染本机实际内容。预览图不包含桌面和系统外观效果。
-
-## 学习数据和换机
-
-个人 SQLite 文件为 `~/.lingora/lingora.db`，包括查词、收藏、复习、翻译、讲解缓存、对话和历史。文件未额外加密。通过菜单「学习数据 → 在访达中显示数据目录」打开文件夹。系统窗口与浏览器缓存留在 macOS 的 Application Support 内，不需要迁移。
-
-1. 在新旧电脑上完全退出 Lingora（⌘Q）。把旧电脑的整个 `~/.lingora/` 目录复制到新电脑的个人目录，保留开头的点。Finder 中可用 ⇧⌘G 输入路径。
-2. 若目标已有数据，请先另行备份，直接替换不会合并记录。复制完成后启动应用。
-3. 新电脑单独登录 Codex。词库随应用提供，无需搬运代码仓库。
-
-若新路径没有数据库，启动时会尝试从旧路径 `~/Library/Application Support/Lingora/lingora.db` 创建 SQLite 快照，保留原文件，不覆盖已有目标。备份和截图可能包含私人内容，请勿上传。
-
-## 本地与联网
-
-离线查词、已生成的每日内容、收藏、复习和历史查询不调用 Codex。每日内容生成使用 Codex SDK。翻译、总结与深度讲解先查本地缓存。未命中时将对应文本发送给 Codex。对话发送当前消息及最近 6 轮上下文。应用不读取或保存登录口令，不需要在项目中配置 API Key。SDK 通过 `resources/codex-run` 调用本机 CLI，使用临时工作目录、只读沙箱和临时会话。优先查找 `~/.local/bin/codex`、Homebrew 常用路径和 PATH。
-
-## 从源码运行
-
-推荐使用 Node.js 22.12+ 或 24、pnpm 12、Python 3.10+。构建原生划词模块需要 Xcode Command Line Tools 和对应 Node.js 的开发头文件。首次安装需联网下载 npm 包和 Electron 运行时。
+Use Node.js 22.12+ or 24, pnpm 12, and Python 3.10+. Building the native selection module requires Xcode Command Line Tools and the development headers for your version of Node.js. The first install downloads npm packages and Electron.
 
 ```sh
+git clone https://github.com/xiaoyinXu/lingora.git
+cd lingora
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-| 命令 | 用途 |
+Once Lingora opens, press **⌥ Space**, type `resilient`, and press **Enter** to see its offline definition. If another app uses that shortcut, press **⌘K** inside Lingora.
+
+**To use AI features**, install the Codex CLI and run `codex login`. You need an internet connection and available Codex usage. Lingora uses your existing login without a project API key or a separate server.
+
+**To build a standalone app**, quit the development instance and run these commands from the repository root. The resulting app is ad hoc signed on your Mac and has not been notarized by Apple. You can open it without installing Node.js or Python on the destination Mac.
+
+```sh
+pnpm run package:mac
+open out/Lingora.app
+```
+
+## Using Lingora
+
+| In quick lookup | Action |
 | --- | --- |
-| `pnpm test` | 生成词库、构建、类型检查和离线单元测试 |
-| `pnpm run screenshots` | Playwright 启动 Electron 离屏窗口并运行交互测试，输出到 screenshots/ |
-| `pnpm run check-ai` | 通过本机 Codex 登录在线翻译一条测试文本 |
-| `pnpm run package:mac` | 构建本机 macOS 应用并验证临时签名，需要 Xcode Command Line Tools |
-| `node scripts/preview.mjs --packaged` | 用打包后的应用运行离线交互测试 |
-| `node scripts/panel-preview.mjs` | 验证打包版浮窗缩放、固定和恢复，追加 `--live` 会实际翻译一段文字并截取固定浮窗 |
-| `node scripts/preview.mjs --packaged --mixed-live` | 在划词浮窗实际翻译一条英文夹中文的句子，会消耗 Codex 额度 |
-| `node scripts/preview.mjs --packaged --quick-live` | 额外测试快捷窗双向翻译、收藏和缓存，会消耗 Codex 额度 |
-| `node scripts/preview.mjs --packaged --ai-live` | 额外测试语法分析、Fast 翻译及缓存复用，会消耗 Codex 额度 |
-| `node scripts/preview.mjs --packaged --live` | 增加真实双向翻译、两轮对话及 AI 讲解，会消耗 Codex 额度 |
+| ⌥ Space | Open quick lookup from any app, or use the current text selection when available |
+| ↑ / ↓ | Choose a suggestion |
+| Enter | Look up a word or translate a sentence |
+| ⌘ Enter | Force translation |
+| ⇧ Enter | Insert a line break |
+| Esc | Dismiss the panel and clear its contents |
 
-`node scripts/chrome-selection.mjs --packaged` 在隔离的 Chrome 测试页面中实际双击和拖选文字，通过打包的本机程序把测试选区传给临时 Electron 进程。加 `--live` 会真实请求中英双向翻译，测试自动翻译、缓存及关闭开关的行为。与 `--extension` 合用还会实际请求一次总结和两轮划词对话。另可先运行 `node node_modules/playwright-core/cli.js install chromium --no-shell` 再运行 `node scripts/chrome-selection.mjs --extension`，在独立的 Chrome for Testing 配置中校验菜单注册、扩展点击处理程序以及选中弹出。仅在隔离测试配置的扩展副本中模拟已授予全站权限，用本地拦截的 HTTP 和 HTTPS 页面验证全站开关、站点排除和重启后的行为。无头测试不验证真实右键菜单位置、系统辅助功能取词或窗口层级。
+**Quick lookup** checks the local dictionary for English words and known phrases. It translates sentences and unfamiliar multiword expressions, detects the language, and lets you copy, hear, or save the bilingual result. Choose **Open Lingora** to continue with the source text in the main window. The panel grows with its content and scrolls for long results. History appears only in the main window. Lingora never reads the clipboard automatically.
 
-测试使用隔离的临时目录。主应用截图取自 Electron 的离屏渲染帧，不含系统标题栏、菜单栏或桌面。运行交互测试前应退出已运行的 Lingora，以免抢占系统快捷键。
+**Dictionary** shows pronunciations, definitions, tags, and word forms where available. Both lookup views suggest spelling corrections offline, with short definitions to help you choose. Exact entries take precedence. When a correction is clear, Enter opens the suggested entry. Choose **Search instead for** to keep your spelling. Click **Explain with AI** for additional meanings, examples, and comparisons.
 
-## 词库
+**Translate** supports English ↔ Chinese. Press **⌘ Enter** to translate, select the source language manually, or swap the two sides. Quick lookup, Translate, and the selection assistant share the same local language detector. For mixed passages, it weighs the dominant language and ignores URLs, email addresses, and inline code. Very short or evenly mixed text may need a manual override. The limit is 5,000 characters. Saved translations put English on the front of the card.
 
-随仓库提供 [ECDICT](https://github.com/skywind3000/ECDICT) 的完整 ecdict.csv 压缩快照，共 770,611 条记录，许可见 [ECDICT-LICENSE.txt](resources/ECDICT-LICENSE.txt)。原始 CSV 的 SHA-256 为 `d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc`。构建脚本 `scripts/dictionary.py` 在本地解压、解析并创建索引，生成 `resources/dictionary.db`。运行时以只读模式打开。个人数据库、生成的词库、应用包和截图均不纳入 Git。
+**Today** offers a daily word and sentence. Click either bookmark to save it to **Vocabulary**. Saved cards are available for **Review** immediately. Recall the answer, reveal it, and rate the difficulty. Lingora uses `ts-fsrs` to schedule the next review. Removing a bookmark deletes the card and its schedule but preserves past activity.
+
+**AI Tutor** sends a message on Enter and inserts a line break on Shift+Enter. **New chat** clears the conversation context. Previous messages remain in **History**, where filters apply to the 500 most recent events.
+
+Closing the main window keeps Lingora running. Press **⌘Q** to quit.
+
+## Interface language
+
+Lingora opens in English by default. Press **⌘,** to open **Settings**, preview **English** or **简体中文** in the top-right corner, then click **Save**. The change applies immediately to the main window, quick lookup, selection assistant, and desktop card. **Cancel** discards the preview.
+
+The preference lives in `~/.lingora/lingora.db`. It leaves dictionary entries, learning content, translation direction, and speech preferences unchanged. The Services menu and WidgetKit extension follow macOS language settings.
+
+## Shortcuts
+
+Open **Lingora → Settings…** using the menu, **⌘,**, or the button at the bottom of the sidebar. Under **Shortcuts**, click **Change shortcut**, press a key combination, and save. Combine ⌥, ⌃, or ⇧⌘ with a letter, number, or Space.
+
+You can disable the global shortcut or restore **⌥ Space**. If registration fails, the existing binding stays active. The shortcut moves with your database. The in-app shortcuts **⌘K**, **⌘1**, **⌘ Enter**, **Esc**, and **⌘,** are fixed.
+
+## Chrome extension
+
+Select text in Chrome and right-click **Look up with Lingora**. A single menu item keeps the action at the top level. English words open an offline definition. By default, phrases, sentences, and Chinese text go straight to translation. You can turn this off in **Settings → Selection**.
+
+The context menu works without macOS Accessibility access or website permissions. Lingora still respects the selection assistant switch and excluded apps.
+
+### Install
+
+1. [Build the standalone app](#quick-start) and quit any running copy of Lingora.
+2. From the repository root, run `node scripts/chrome-host.mjs` to register the native messaging host. Open `out/Lingora.app`.
+3. Open `chrome://extensions/`, enable **Developer mode**, click **Load unpacked**, and select the [chrome](chrome/) directory.
+
+Reload the extension after changing its code. If you move the repository, register the host again and load the extension from the new path. To uninstall, remove the extension from Chrome and run `node scripts/chrome-host.mjs --remove`.
+
+### Show on selection
+
+1. Keep Lingora running. In **Settings → Selection**, choose **Smart selection** or **Floating toolbar**.
+2. Click Lingora in Chrome's toolbar. Choose **Turn on for all sites** and approve the permission once, or choose **Turn on here** for the current site only.
+3. Double-click a word or drag to select a passage. The menu appears without making an AI request.
+
+All-sites access applies to existing and new HTTP and HTTPS pages and survives a Chrome restart. You can exclude the current hostname on both protocols or turn off selection everywhere. These controls affect the extension. With Accessibility access, macOS selection can still work independently. Chrome internal pages, restricted pages, and embedded frames are excluded.
+
+### Permissions and privacy
+
+The extension uses `contextMenus` and `nativeMessaging` for lookup, plus `activeTab` and `scripting` for selection on authorized sites. Site access is optional. Chrome stores site rules and exceptions locally and checks them against permissions at startup. The extension does not store selected text.
+
+On approved pages, the extension watches mouse selections in the main document and skips inputs and editable areas. It passes only the trigger type and selected text to Lingora, without the page URL or clipboard access. Chrome's native host accepts only this extension ID and connects to Lingora through a local socket in your home directory. If the icon shows an exclamation mark, hover over it for the error.
+
+## Selection assistant
+
+Open **Settings → Selection** to enable or disable the assistant and choose a trigger.
+
+| Trigger | What happens |
+| --- | --- |
+| Smart selection (default) | Select text to open the toolbar. English words also show an offline preview. Click the preview or book icon for details. |
+| Floating toolbar | Show actions only, even for words. Click the book icon to look up the selection. |
+| Services menu only | In a supported app, right-click selected text and choose **Services → Look Up or Translate with Lingora**. This requires the packaged app and works without Accessibility access. |
+| Shortcut only | Select text and press the global shortcut, initially **⌥ Space**. If the selection is unavailable, quick lookup opens. |
+
+The Services menu is also available in other modes. The global shortcut tries to read the selection in every mode except **Services menu only**. If access is unavailable or nothing is selected, you can type or paste into quick lookup.
+
+**Auto-translate on right-click or shortcut** is on by default. Explicit requests from Chrome's context menu, macOS Services, or the shortcut translate phrases and sentences immediately. Turn it off to see the action menu first. The automatic popup delay defaults to 300 ms and accepts 0–1,500 ms. Automatic pronunciation is off by default. When enabled, dictionary matches use your speech preferences. Exclude apps by name or bundle ID, for example `Google Chrome, com.apple.Safari`.
+
+### Work with a selection
+
+- **Translate** shows the original and translation together. Scroll, copy, and play each independently.
+- **Summarize** produces a Chinese summary.
+- **Chat** quotes the selection. Press Enter to send a question or Shift+Enter for a new line. Switching actions preserves results and chat for the current selection.
+
+Drag the six-dot handle to move the panel. Drag any edge or corner to resize it. Releasing the pointer saves the size in SQLite for subsequent expanded views. The initial action menu starts compact. Double-click an edge or corner to restore automatic sizing. The diagonal arrows temporarily expand the panel for reading.
+
+Click the **pin** to keep the current content when you switch windows, scroll, or make another selection. Click again to unpin. The close button and Esc while focused always dismiss the panel. Pinning ends when the panel closes.
+
+### macOS access and history
+
+For system-wide selection and shortcut capture, grant Lingora access under **System Settings → Privacy & Security → Accessibility**. Use **Grant access** in Lingora, then **Check again**. Restart if necessary. Replacing an ad hoc signed build may require a new grant. Some apps, renderers, and documents hide their selections. Try Services or paste manually.
+
+Lingora skips excluded apps and protected text fields, reads up to 5,000 characters, and never simulates Copy. Automatic definition previews stay out of history. Explicit lookups, saves, translations, summaries, explanations, and questions are recorded locally. Uncached AI actions send the selected text to Codex. Selection chat sends the passage, question, and up to six recent turns only when you send a message. These chats appear in History and have their own context separate from AI Tutor.
+
+## Daily English
+
+Lingora checks the local date on launch, while running, and after waking. The Codex SDK generates one word and one sentence per day using the default AI profile. The word includes pronunciation, part of speech, a Chinese definition, and an example. The sentence includes a Chinese translation.
+
+In **Settings → Daily English**, choose a level, writing style, and topics. The initial choices are B1–B2, Reflective, and topics in philosophy, personal growth, and psychology. Clear all topics to remove that restriction.
+
+**Custom prompt** accepts up to 2,000 characters in English or Chinese. Describe word and sentence preferences separately if you like. The prompt takes precedence over style and topics while preserving the level, bilingual format, and length limits. Clear it to use the other preferences and general generation rules. **Restore defaults** resets this page. Click **Save** to apply.
+
+Settings are stored locally and shared by the main window and desktop card. Saving leaves the current lesson intact. On the next generation, Lingora sends the preferences, prompt, local date, and recent generated items to help avoid repeats. It excludes lookup, vocabulary, and chat history.
+
+- Regenerate either item independently in the main window or desktop card. Each refresh uses one Codex request and counts against your allowance. Lingora sets no additional limit. The current item stays visible while you wait.
+- Validated lessons are saved by date in the `daily_lessons` table of `~/.lingora/lingora.db`, separately from the AI cache. Restarting restores the last pair you viewed that day. **Back to today’s pair** restores the original word and sentence. Switching languages or card views uses no requests.
+- If generation fails, Lingora shows the previous lesson and its date, or a retry prompt on first use. Click the retry icon for either item. While running, Lingora retries after 15, 60, and 240 minutes. Initial generation and retries require Codex login, connectivity, and available usage.
+
+## AI settings
+
+Open **Settings → AI settings** to choose the model, reasoning effort, and Fast Mode for each task. Lingora prefers GPT-6.3 Astra with Low reasoning and Fast Mode enabled. If unavailable in the local catalog, it selects the first listed model and adapts to its supported options.
+
+| Task | Initial settings | Also used for |
+| --- | --- | --- |
+| Default | Preferred model, Low, Fast Mode on when supported | Daily English |
+| Explanations | Inherit defaults | Selection summaries |
+| Translate | Inherit defaults | Quick lookup and selection translations |
+| AI Tutor | Default model, Medium, Fast Mode off | Selection chat |
+| Grammar | Default model, High, Fast Mode off | **Grammar** in Translate for English input |
+
+Each unset field inherits the default. Use the arrow at the end of a row to restore inheritance or **Restore defaults** to reset the page. **Save** applies changes to future requests across all windows.
+
+The model picker reads the local Codex `models_cache.json` and shows selectable models and SDK-supported reasoning levels. Without a catalog, it offers the built-in GPT-6.3 Astra option. Your account's actual access may differ. Fast Mode requests priority service and may consume more of your allowance. Turning it off omits the priority request. Lingora stores these preferences in its own database and leaves global Codex settings untouched.
+
+**Local caching** is on by default. Explanations, translations, summaries, and grammar analyses are matched by task, source, model, and reasoning effort. Changing Fast Mode alone preserves cache hits. Disabling caching stops reads and writes while retaining previous entries and history. Chats always bypass the cache.
+
+## Pronunciation
+
+Under **Settings → Speech**, choose an American or British accent, an installed system voice, and a speed from 0.5× to 1.5×. The default is American English with Samantha at 1.0× (about 165 words per minute). British English prefers Daniel. Lingora remembers a voice for each accent and falls back to an available voice after migration. Click **Preview** before saving or **Cancel** to discard changes.
+
+Pronunciation uses `/usr/bin/say` on your Mac and makes no Codex request. All playback buttons share these settings, including quick lookup, Today, Translate, Vocabulary, Review, and chat. Click the stop icon to interrupt playback. Chinese text uses a system Chinese voice when available. Install additional voices under macOS Accessibility settings and reopen Speech to refresh the list. Automated speech tests write to a temporary file without playing sound.
+
+## Desktop card and macOS widget
+
+### Desktop card
+
+For a locally signed build, choose **Lingora → Show Daily English on Desktop**. This optional SwiftUI card stays on the desktop when you close the main window and exits when you quit Lingora. The switch defaults to off and is saved in your database. The card receives content from the main process without opening the database itself.
+
+Switch between both items, the word with its example, or the sentence. The circular arrow refreshes one item. A filled bookmark means the item is saved. Click it again to remove it. The speaker plays or stops the English text using your speech preferences. The card and main window share content and bookmark states. Saved items remain in Vocabulary when a new day begins.
+
+### WidgetKit extension
+
+**Availability is unconfirmed.** On macOS 26.4 the ad hoc signed build passed signature checks and PluginKit found the extension, but the widget service removed its descriptor. The widget may be missing from the gallery. If you have an Apple signing identity, set `LINGORA_SIGN_IDENTITY` and rebuild with `pnpm run package:mac` to test it.
+
+Packaging uses Swift and the macOS SDK to build a WidgetKit extension for macOS 14 and later. Development mode does not load it. If macOS accepts the extension, launch the packaged app, Control-click the desktop, choose **Edit Widgets**, and search for Lingora or 语屿. See [Apple's widget guide](https://support.apple.com/guide/mac-help/mchl52be5da5/mac).
+
+- **Small** shows the word, Chinese definition, and English sentence. **Medium** adds pronunciation and the sentence translation. **Large** also shows the word's example.
+- Bookmark links open Lingora to add items from the latest 128 local snapshots. Clicking again leaves the item saved. Use the desktop card or main window to remove, regenerate, or play an item.
+- The extension requests read-only access to a single snapshot, `~/.lingora/daily.json`. It cannot access the learning database. macOS schedules refreshes, so the widget may lag behind the app. Generation stops when you quit Lingora.
+
+Run `pnpm run preview:widget` to test with sample data or `sh scripts/widget-preview.sh ~/.lingora/daily.json` to render your current lesson. Previews exclude the desktop and system effects.
+
+## Data and migration
+
+Choose **Learning Data → Show Data Folder in Finder**. The SQLite file `~/.lingora/lingora.db` holds preferences, lookups, saved items, review schedules, translations, cached explanations, conversations, and history. Lingora adds no database encryption. Keep backups and screenshots private. Window state and browser caches in macOS Application Support can stay behind.
+
+1. Quit Lingora with **⌘Q** on both Macs. Back up any existing destination data first. Replacing the folder does not merge records.
+2. Copy the entire `~/.lingora/` folder into your home directory on the new Mac, keeping the leading dot. Press **⇧⌘G** in Finder to enter the path.
+3. Launch Lingora and sign in to Codex separately on the new Mac. The app includes the dictionary, so a copy of the source repository is unnecessary for your learning data.
+
+If the new database is missing, Lingora tries to take a SQLite snapshot of the older `~/Library/Application Support/Lingora/lingora.db` at startup. It preserves the original and never overwrites an existing destination.
+
+## Local and online features
+
+The Electron main process manages SQLite, global shortcuts, and the Codex SDK. React requests data through a restricted IPC interface.
+
+- **Local** — dictionary lookup, spelling suggestions, pronunciation, saved daily lessons, vocabulary, reviews, and history work offline.
+- **Online** — generating daily lessons uses Codex. Translation, summaries, explanations, and grammar analysis send the relevant text on a cache miss. Chat includes the current message and up to six recent turns.
+- **Authentication** — the SDK invokes the local CLI through [resources/codex-run](resources/codex-run) in a temporary working directory with a read-only sandbox and ephemeral sessions. It looks for Codex in `~/.local/bin/codex`, common Homebrew locations, and `PATH`. Lingora does not read or store your password.
+
+## Development and testing
+
+Follow the [quick start](#quick-start) to install dependencies. Quit any running copy of Lingora before interaction tests to avoid shortcut conflicts. Tests use temporary data directories. Main window screenshots come from Electron's offscreen frames and exclude the native title bar, menu bar, and desktop.
+
+| Command | Purpose |
+| --- | --- |
+| `pnpm test` | Build the dictionary and app, check types, and run offline unit tests |
+| `pnpm run screenshots` | Run Playwright interaction tests in offscreen Electron windows and write images to `screenshots/` |
+| `pnpm run check-ai` | Translate a test string online using the local Codex login |
+| `pnpm run package:mac` | Build the macOS app and verify its signature using Xcode Command Line Tools |
+| `node scripts/preview.mjs --packaged` | Run offline interaction tests against the packaged app |
+| `node scripts/panel-preview.mjs` | Test panel resizing, pinning, and restoration in the packaged app. Add `--live` to translate a passage and capture the pinned panel |
+| `node scripts/preview.mjs --packaged --mixed-live` | Translate a mixed English and Chinese selection |
+| `node scripts/preview.mjs --packaged --quick-live` | Test both translation directions, bookmarking, and cache hits in quick lookup |
+| `node scripts/preview.mjs --packaged --ai-live` | Test grammar analysis, Fast Mode translation, and cache reuse |
+| `node scripts/preview.mjs --packaged --live` | Test both translation directions, two chat turns, and an AI explanation |
+
+**Live tests and `check-ai` consume Codex usage.**
+
+### Chrome integration tests
+
+Run `node scripts/chrome-selection.mjs --packaged` to double-click words and drag over text on an isolated Chrome test page. The packaged native host forwards the selections to a temporary Electron process. Add `--live` to exercise bidirectional translation, caching, and the auto-translate switch. Combining it with `--extension` also runs one summary and two selection chat turns.
+
+Run these commands to test the extension in a separate Chrome for Testing profile.
+
+```sh
+node node_modules/playwright-core/cli.js install chromium --no-shell
+node scripts/chrome-selection.mjs --extension
+```
+
+The test checks context menu registration, click handling, and the selection popup. It simulates all-sites permission only in an isolated copy of the extension. Locally intercepted HTTP and HTTPS pages exercise site exclusions, the global switch, and persistence across restarts. Headless tests cannot verify native menu placement, system Accessibility capture, or window stacking.
+
+## Dictionary
+
+The repository includes a [compressed snapshot](resources/ecdict.csv.gz) of the full [ECDICT](https://github.com/skywind3000/ECDICT) CSV with 770,611 entries. See the [ECDICT license](resources/ECDICT-LICENSE.txt).
+
+The original CSV has SHA-256 digest `d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc`. During the build, [scripts/dictionary.py](scripts/dictionary.py) decompresses the snapshot locally, parses it, and creates indexes in `resources/dictionary.db`. Lingora opens the generated dictionary read-only. Git excludes personal databases, the generated dictionary, app bundles, and screenshots.
