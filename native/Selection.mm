@@ -141,6 +141,15 @@ static napi_value configure(napi_env env,napi_callback_info info) {
         if(watch)mask|=NSEventMaskLeftMouseUp;
         monitor=[NSEvent addGlobalMonitorForEventsMatchingMask:mask handler:^(NSEvent *event){
             ++generation;
+            if(event.type==NSEventTypeScrollWheel) {
+                tracking=NO;
+                // Momentum scrolling must not replace an explicit click or service
+                // request queued between two polls.
+                NSString *kind=pending[@"kind"];
+                if(![kind isEqual:@"dismiss"] && ![kind isEqual:@"service"])
+                    pending=@{@"kind":@"scroll"};
+                return;
+            }
             NSPoint p=NSEvent.mouseLocation;
             if(event.type==NSEventTypeLeftMouseUp) {
                 if(tracking && (event.clickCount>=2 || hypot(p.x-start.x,p.y-start.y)>3))

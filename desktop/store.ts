@@ -446,7 +446,9 @@ export type Bridge = {
   selectionInfo: (open?: boolean) => Promise<SelectionInfo>
   listenSelection: (fn: (value: SelectionPayload | null) => void) => () => void
   panel: (
-    action: 'ready' | 'resize' | 'close' | 'detail' | 'pin' | 'unpin' | 'saved' | 'reader' | 'reset',
+    action:
+      | 'ready' | 'resize' | 'close' | 'detail' | 'pin' | 'unpin' | 'saved' | 'reader' | 'reset'
+      | 'keep-on-scroll' | 'dismiss-on-scroll',
     id: number,
     height?: number,
     width?: number,

@@ -202,6 +202,72 @@ try {
   await panel.keyboard.press('Escape')
   await panel.locator('.selectionWrap').waitFor({ state: 'detached' })
   console.log('Double-click reset, reopen and Escape passed')
+
+  // Hold replies in this test process so scrolling is deterministic both during
+  // and after each request, without sending any text to Codex.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('request')
+    ipcMain.handle('request', (_, action) => {
+      if (!['ai', 'discuss'].includes(action.op)) throw Error('Unexpected test request')
+      return new Promise((resolve) => {
+        ipcMain.once('test-reply', () => resolve({ answer: 'Test response' }))
+      })
+    })
+  })
+  const outside = (kind) =>
+    app.evaluate(({ ipcMain }, kind) => {
+      ipcMain.emit('lingora-example', {}, { kind })
+    }, kind)
+  const scroll = () => outside('scroll')
+  const dismissed = () => panel.locator('.selectionWrap').waitFor({ state: 'detached' })
+  const finishRequest = async (selector) => {
+    await scroll()
+    assert.ok(await app.evaluate(({ ipcMain }) => ipcMain.emit('test-reply')))
+    const result = panel.locator(selector)
+    await result.waitFor()
+    await scroll()
+    assert.equal(await result.innerText(), 'Test response')
+    await button('Pin window').waitFor()
+  }
+  await show('A new passage', 'gesture')
+  await button('Translate').waitFor()
+  await scroll()
+  await dismissed()
+  await show('A new passage', 'gesture')
+  for (const action of ['Translate', 'Summarize']) {
+    await button(action).click()
+    await panel.locator('.selectionPair [role=status]').waitFor()
+    await finishRequest('.selectionAnswer')
+  }
+  await button('Chat').click()
+  const draft = panel.locator('.selectionCompose textarea')
+  await draft.fill('What does this mean?')
+  await scroll()
+  assert.equal(await draft.inputValue(), 'What does this mean?')
+  await draft.press('Enter')
+  await panel.locator('.selectionQuestion').waitFor()
+  await finishRequest('.selectionReply')
+  await outside('dismiss')
+  await dismissed()
+  for (const trigger of ['service', 'hotkey']) {
+    await show('A direct translation', trigger)
+    await scroll()
+    await panel.locator('.selectionPair [role=status]').waitFor()
+    await finishRequest('.selectionAnswer')
+    await blur()
+    await dismissed()
+  }
+  await show('deliberate', 'gesture')
+  await button('Chat').click()
+  await button('Look up').click()
+  await panel.locator('.wordHeading').waitFor()
+  await button('Pin window').click()
+  await scroll()
+  await outside('dismiss')
+  await button('Unpin window').click()
+  await scroll()
+  await dismissed()
+  console.log('Scroll during translation, summary and chat, outside click, blur and pin passed')
 } finally {
   await app.close()
   if (

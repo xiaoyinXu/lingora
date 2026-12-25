@@ -27,12 +27,14 @@ type Native = {
   selected(pid: number, x: number, y: number): void
   testService(text: string): string
 }
-type NativeEvent = Gesture | { kind: 'dismiss' } | { kind: 'result'; text: string }
+type PanelEvent = Gesture | { kind: 'dismiss' } | { kind: 'scroll' }
+type NativeEvent = PanelEvent | { kind: 'result'; text: string }
 
 export class SelectionAssistant {
   private native?: Native
   private panel: BrowserWindow
   private pinned = false
+  private keepOnScroll = false
   private nativeResize = false
   private moved?: Point
   private position: Point = { x: 0, y: 0 }
@@ -161,6 +163,8 @@ export class SelectionAssistant {
         if (!this.active || this.active.id !== id) return
         if (action === 'resize' && this.nativeResize) return
         if (action === 'pin' || action === 'unpin') this.pinned = action === 'pin'
+        if (action === 'keep-on-scroll' || action === 'dismiss-on-scroll')
+          this.keepOnScroll = action === 'keep-on-scroll'
         if (action === 'reset') this.store.writePanelSize()
         const manual = action === 'reader' || action === 'saved'
         if (manual) {
@@ -204,7 +208,7 @@ export class SelectionAssistant {
     )
     // Only active in the isolated offscreen test profile, never connected to system selections.
     if (testing)
-      ipcMain.on('lingora-example', (_event, example: Gesture) => {
+      ipcMain.on('lingora-example', (_event, example: PanelEvent) => {
         if (example.kind === 'service') {
           if (!this.native) throw Error('Missing macOS service')
           const value = this.native.testService(example.text || '')
@@ -254,8 +258,7 @@ export class SelectionAssistant {
         const value = this.native?.poll()
         if (!value) return
         const event: NativeEvent = JSON.parse(value)
-        if (event.kind === 'dismiss') this.dismissPassive()
-        else if (event.kind === 'result') {
+        if (event.kind === 'result') {
           const previous = this.pending
           if (!previous) return
           this.pending = undefined
@@ -310,7 +313,9 @@ export class SelectionAssistant {
     }
     this.receive(JSON.parse(this.native.front()), fallback)
   }
-  private receive(event: Gesture, fallback?: () => void) {
+  private receive(event: PanelEvent, fallback?: () => void) {
+    if (event.kind === 'scroll' && this.keepOnScroll) return
+    if (event.kind === 'scroll' || event.kind === 'dismiss') return this.dismissPassive()
     if (this.pinned && event.kind === 'gesture') return
     this.dismiss()
     if (
@@ -363,6 +368,8 @@ export class SelectionAssistant {
       readAloud: this.prefs.readAloud,
       saved: this.store.saved(text),
     }
+    // Protect automatic translation before the renderer has mounted.
+    this.keepOnScroll = this.active.autoTranslate
     this.publish()
   }
   private publish() {
@@ -372,6 +379,7 @@ export class SelectionAssistant {
     if (!this.pinned) this.dismiss()
   }
   dismiss() {
+    this.keepOnScroll = false
     this.nativeResize = false
     this.pinned = false
     clearTimeout(this.timer)

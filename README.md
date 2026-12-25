@@ -114,6 +114,8 @@ The Services menu is also available in other modes. The global shortcut tries to
 
 Drag any of the four borders or an empty area of the toolbar to move the panel. Drag a corner to resize it. Releasing the pointer saves the size in SQLite for subsequent expanded views. The initial action menu starts compact. Double-click an edge or corner to restore automatic sizing. The diagonal arrows temporarily expand the panel for reading.
 
+Scrolling the page dismisses the initial menu and dictionary preview. **Translate**, **Summarize**, and **Chat** stay open while you scroll, including while a response is pending or you are typing a question. This also applies to automatic translations. Click outside the unpinned panel to dismiss it.
+
 Click the **pin** to keep the current content when you switch windows, scroll, or make another selection. Click again to unpin. The close button and Esc while focused always dismiss the panel. Pinning ends when the panel closes.
 
 ### macOS access and history
@@ -209,7 +211,7 @@ Follow the [quick start](#quick-start) to install dependencies. Quit any running
 | `pnpm run check-ai` | Translate a test string online using the local Codex login |
 | `pnpm run package:mac` | Build the macOS app and verify its signature using Xcode Command Line Tools |
 | `node scripts/preview.mjs --packaged` | Run offline interaction tests against the packaged app |
-| `node scripts/panel-preview.mjs` | Test panel resizing, pinning, and restoration in the packaged app. Add `--live` to translate a passage and capture the pinned panel |
+| `node scripts/panel-preview.mjs` | Test panel resizing, pinning, scrolling, and restoration in the packaged app. Add `--live` to translate a passage and capture the pinned panel |
 | `node scripts/preview.mjs --packaged --mixed-live` | Translate a mixed English and Chinese selection |
 | `node scripts/preview.mjs --packaged --quick-live` | Test both translation directions, bookmarking, and cache hits in quick lookup |
 | `node scripts/preview.mjs --packaged --ai-live` | Test grammar analysis, Fast Mode translation, and cache reuse |

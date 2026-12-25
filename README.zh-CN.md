@@ -85,6 +85,8 @@ open out/Lingora.app
 
 选中后，浮窗顶部提供「翻译」「总结」「对话」。点击翻译可看中英对照，原文和译文可分别朗读、复制、滚动。点击总结可查看中文摘要。点击对话会引用选区，输入问题后按 Enter 发送，Shift+Enter 换行。切换操作时保留本次选区的结果和对话。拖动任一边框或工具栏空白处可移动浮窗。拖动四角可调整大小，松手时自动保存到本机 SQLite。下次展开查词、翻译、总结或对话时沿用该尺寸，初始操作菜单始终保持紧凑。双击边缘或角落恢复自动大小。右上角的对角箭头可临时展开阅读，再点一次还原。
 
+滚动网页时，初始划词菜单和词典预览会收起。进入「翻译」「总结」或「对话」后，滚动网页不会关闭浮窗，等待回复、输入问题和查看结果时都可以继续阅读。自动翻译也遵循这一规则。未固定时，点击浮窗外部即可关闭。
+
 点击图钉固定当前浮窗。固定时点击其他窗口、滚动或重新划词不会关闭或替换当前内容。再次点击可取消固定。关闭按钮和浮窗获得焦点时的 Esc 始终可用。固定状态不跨浮窗保留。
 
 - 智能识别。双击或拖选英文单词，菜单下还会预览离线释义。点击预览或书本图标可展开查词详情。
@@ -163,7 +165,7 @@ Electron 主进程负责 SQLite、全局快捷键和 Codex SDK，React 界面通
 | `pnpm run check-ai` | 通过本机 Codex 登录在线翻译一条测试文本 |
 | `pnpm run package:mac` | 构建本机 macOS 应用并验证临时签名，需要 Xcode Command Line Tools |
 | `node scripts/preview.mjs --packaged` | 用打包后的应用运行离线交互测试 |
-| `node scripts/panel-preview.mjs` | 验证打包版浮窗缩放、固定和恢复，追加 `--live` 会实际翻译一段文字并截取固定浮窗 |
+| `node scripts/panel-preview.mjs` | 验证打包版浮窗缩放、固定、滚动和恢复，追加 `--live` 会实际翻译一段文字并截取固定浮窗 |
 | `node scripts/preview.mjs --packaged --mixed-live` | 在划词浮窗实际翻译一条英文夹中文的句子，会消耗 Codex 额度 |
 | `node scripts/preview.mjs --packaged --quick-live` | 额外测试快捷窗双向翻译、收藏和缓存，会消耗 Codex 额度 |
 | `node scripts/preview.mjs --packaged --ai-live` | 额外测试语法分析、Fast 翻译及缓存复用，会消耗 Codex 额度 |

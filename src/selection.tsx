@@ -416,6 +416,8 @@ function SelectionView({ item }: { item: SelectionPayload }) {
     }
   }
   function select(next: View) {
+    const keep = next === 'translate' || next === 'summary' || next === 'chat'
+    api.panel(keep ? 'keep-on-scroll' : 'dismiss-on-scroll', id)
     notify('')
     edit(false)
     show(next)
