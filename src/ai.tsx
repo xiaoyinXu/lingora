@@ -1,3 +1,4 @@
+import { useImage } from './image'
 import { translationTarget } from '../desktop/translation'
 import { useLanguage } from './language'
 import React, { useEffect, useRef, useState } from 'react'
@@ -21,7 +22,7 @@ export function Translate({ initial }: { initial: string }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Reply>()
   const [error, setError] = useState('')
-  const target = direction === 'auto' ? translationTarget(text) : direction
+  const target = direction === 'auto' ? (result?.target ?? translationTarget(text)) : direction
   const source = target === 'en' ? t('中文') : t('英语')
   const dest = target === 'en' ? t('英语') : t('中文')
   const [grammar, analyze] = useState(false)
@@ -30,14 +31,24 @@ export function Translate({ initial }: { initial: string }) {
     analyze(false)
     setError('')
   }
+  const image = useImage(busy, (value) => {
+    input(value)
+    clear()
+  })
+  const locked = busy || image.busy
   async function translate(grammarMode = false) {
-    if (!text.trim() || busy) return
+    if ((!text.trim() && (grammarMode || !image.jpeg)) || locked) return
     setBusy(true)
     analyze(grammarMode)
     setError('')
     setResult(undefined)
     try {
-      setResult(await request({ op: 'ai', task: grammarMode ? 'grammar' : target, text }))
+      const reply =
+        image.jpeg && !grammarMode
+          ? await request({ op: 'vision', scope: 'translate', jpeg: image.jpeg, target: direction })
+          : await request({ op: 'ai', task: grammarMode ? 'grammar' : target, text })
+      if (reply.source) input(reply.source)
+      setResult(reply)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -54,12 +65,12 @@ export function Translate({ initial }: { initial: string }) {
           <Sparkles size={16} /> Codex
         </span>
       </div>
-      <div className="panel translate">
+      <div className="panel translate imageInput" {...image.handlers}>
         <div className="row languages">
           <select
             aria-label={t('原文语言')}
             value={direction}
-            disabled={busy}
+            disabled={locked}
             onChange={(e) => {
               setDirection(e.target.value as typeof direction)
               clear()
@@ -76,9 +87,12 @@ export function Translate({ initial }: { initial: string }) {
             <Icon
               label={t('交换语言')}
               onClick={() => {
-                if (!busy) {
+                if (!locked) {
                   setDirection(target === 'en' ? 'zh' : 'en')
-                  if (answer) input(answer)
+                  if (answer) {
+                    image.clear()
+                    input(answer)
+                  }
                   clear()
                 }
               }}
@@ -90,13 +104,15 @@ export function Translate({ initial }: { initial: string }) {
         </div>
         <div className="editors">
           <section>
+            {image.preview}
             <textarea
               autoFocus
               value={text}
               maxLength={5000}
-              readOnly={busy}
+              readOnly={locked}
               placeholder={t('输入或粘贴要翻译的内容…')}
               onChange={(e) => {
+                image.clear()
                 input(e.target.value)
                 clear()
               }}
@@ -105,13 +121,15 @@ export function Translate({ initial }: { initial: string }) {
               }}
             />
             <div className="row">
+              {image.button}
               {text && (
                 <>
                   <Speak text={text} />
                   <Icon
                     label={t('清空')}
                     onClick={() => {
-                      if (!busy) {
+                      if (!locked) {
+                        image.clear()
                         input('')
                         clear()
                       }
@@ -156,15 +174,29 @@ export function Translate({ initial }: { initial: string }) {
       </div>
       {error && <div className="error">{localize(error)}</div>}
       <div className="row buttons">
-        <span className="muted">{t('未命中缓存时，原文会发送给 Codex。')}</span>
+        <span className="muted">
+          {image.jpeg
+            ? target === 'zh' && text
+              ? t('翻译会发送图片，语法分析只发送文字。')
+              : t('发送时将上传整张图片。')
+            : t('未命中缓存时，原文会发送给 Codex。')}
+        </span>
         <div className="grow" />
         {target === 'zh' && (
-          <button className="soft" disabled={busy || !text.trim()} onClick={() => translate(true)}>
+          <button
+            className="soft"
+            disabled={locked || !text.trim()}
+            onClick={() => translate(true)}
+          >
             <TextSearch size={17} />
             {t('语法分析')}
           </button>
         )}
-        <button className="primary" onClick={() => translate()} disabled={busy || !text.trim()}>
+        <button
+          className="primary"
+          onClick={() => translate()}
+          disabled={locked || (!text.trim() && !image.jpeg)}
+        >
           <Languages size={17} />
           {t('翻译　⌘ ↵')}
         </button>
@@ -180,17 +212,27 @@ export function Tutor() {
   const [input, set] = useState('')
   const [pending, send] = useState('')
   const [error, setError] = useState('')
+  const image = useImage(!!pending)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight
   }, [data.chat.length, pending])
   async function submit() {
-    if (!input.trim() || pending) return
-    send(input)
+    const photo = image.image
+    const question = input.trim()
+    if ((!question && !photo) || pending || image.busy || image.noText) return
+    send([photo?.text, question].filter(Boolean).join('\n\n') || t('请查看图片'))
     setError('')
     set('')
     try {
-      await request({ op: 'ai', task: 'chat', text: input })
+      await request(
+        image.jpeg
+          ? { op: 'vision', scope: 'chat', jpeg: image.jpeg, question }
+          : photo
+            ? { op: 'imageChat', text: photo.text, question }
+            : { op: 'ai', task: 'chat', text: input },
+      )
+      image.clear()
     } catch (e) {
       setError((e as Error).message)
       set(input)
@@ -199,14 +241,15 @@ export function Tutor() {
     }
   }
   return (
-    <div className="tutor">
+    <div className="tutor imageInput" {...image.handlers}>
       <div className="row title">
         <h1>{t('AI 对话')}</h1>
         <div className="grow" />
         <button
           className="soft"
-          disabled={!!pending || !data.chat.length}
+          disabled={!!pending || image.busy || !data.chat.length}
           onClick={() => {
+            image.clear()
             request({ op: 'resetChat' })
             set('')
             setError('')
@@ -224,13 +267,15 @@ export function Tutor() {
         </div>
         {!data.chat.length && !pending && (
           <div className="chips">
-            {['How was your day?', 'Let’s practice a job interview.', 'I’d like to order coffee.'].map(
-              (s) => (
-                <button key={s} onClick={() => set(s)}>
-                  {s}
-                </button>
-              ),
-            )}
+            {[
+              'How was your day?',
+              'Let’s practice a job interview.',
+              'I’d like to order coffee.',
+            ].map((s) => (
+              <button key={s} onClick={() => set(s)}>
+                {s}
+              </button>
+            ))}
           </div>
         )}
         {data.chat.map((e) => (
@@ -255,14 +300,18 @@ export function Tutor() {
         )}
       </div>
       {error && <div className="error">{localize(error)}</div>}
+      {!pending && image.preview}
       <div className="panel compose">
+        {image.button}
         <textarea
           value={input}
           maxLength={5000}
           rows={2}
           autoFocus
           readOnly={!!pending}
-          placeholder={t('输入消息，按 Enter 发送…')}
+          placeholder={
+            image.image ? t('可直接发送翻译，或输入问题…') : t('输入消息，按 Enter 发送…')
+          }
           onChange={(e) => set(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -274,7 +323,7 @@ export function Tutor() {
         <button
           className="primary"
           aria-label={t('发送')}
-          disabled={!input.trim() || !!pending}
+          disabled={(!input.trim() && !image.image) || !!pending || image.busy || image.noText}
           onClick={submit}
         >
           <ArrowUp size={19} />

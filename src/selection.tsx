@@ -1,3 +1,4 @@
+import { useImage } from './image'
 import { useLanguage } from './language'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -156,12 +157,30 @@ export function AssistantPrefs({
   )
 }
 
-function SelectionChat({ text, visible }: { text: string; visible: boolean }) {
+export function SelectionChat({
+  text,
+  visible,
+  quick = false,
+  translation,
+  baseImage,
+}: {
+  text: string
+  visible: boolean
+  quick?: boolean
+  translation?: string
+  baseImage?: Uint8Array
+}) {
   const { t, message: localize } = useLanguage()
   const [history, update] = useState<Context>([])
   const [draft, change] = useState('')
   const [pending, send] = useState('')
   const [error, fail] = useState('')
+  const image = useImage(!!pending, undefined, true)
+  const prompt = quick
+    ? baseImage
+      ? t('针对图片提问…')
+      : t('针对图片文字提问…')
+    : t('针对选中内容提问…')
   const transcript = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
@@ -172,13 +191,39 @@ function SelectionChat({ text, visible }: { text: string; visible: boolean }) {
   }, [history, pending, visible])
   async function submit() {
     const question = draft.trim()
-    if (!question || pending) return
-    send(question)
+    const photo = image.image
+    const jpeg = photo ? image.jpeg : baseImage
+    if (
+      (!question && !photo) ||
+      pending ||
+      image.busy ||
+      image.noText ||
+      (!jpeg && !photo && !text)
+    )
+      return
+    const source = [photo?.text, question].filter(Boolean).join('\n\n') || t('请查看图片')
+    send(source)
     change('')
     fail('')
     try {
-      const r = await request({ op: 'discuss', text, question, history: history.slice(-6) })
-      update((prev) => [...prev, { source: question, result: r.answer! }])
+      const turns = translation ? [{ source: text, result: translation }, ...history] : history
+      const selection = { text, history: turns.slice(-6) }
+      const r = await request(
+        jpeg
+          ? {
+              op: 'vision',
+              scope: 'discuss',
+              jpeg,
+              question,
+              passage: text,
+              history: selection.history,
+            }
+          : photo
+            ? { op: 'imageChat', text: photo.text, selection, question }
+            : { op: 'discuss', ...selection, question },
+      )
+      update((prev) => [...prev, { source, result: r.answer! }])
+      image.clear()
     } catch (e) {
       fail((e as Error).message)
       change(question)
@@ -187,8 +232,8 @@ function SelectionChat({ text, visible }: { text: string; visible: boolean }) {
     }
   }
   return (
-    <div hidden={!visible} className="selectionChat">
-      <div className="selectedPassage">{text}</div>
+    <div hidden={!visible} className="selectionChat imageInput" {...image.handlers}>
+      {!quick && <div className="selectedPassage">{text}</div>}
       <div className="selectionThread" ref={transcript} role="log">
         {history.map(({ source, result }, i) => (
           <React.Fragment key={i}>
@@ -214,15 +259,17 @@ function SelectionChat({ text, visible }: { text: string; visible: boolean }) {
           {localize(error)}
         </div>
       )}
+      {!pending && image.preview}
       <div className="row selectionCompose">
+        {image.button}
         <textarea
           ref={input}
           rows={2}
           value={draft}
           maxLength={1000}
           readOnly={!!pending}
-          placeholder={t('针对选中内容提问…')}
-          aria-label={t('针对选中内容提问…')}
+          placeholder={image.image ? t('可直接发送翻译，或输入问题…') : prompt}
+          aria-label={prompt}
           onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -234,7 +281,13 @@ function SelectionChat({ text, visible }: { text: string; visible: boolean }) {
         <button
           aria-label={t('发送')}
           title={t('发送')}
-          disabled={!draft.trim() || !!pending}
+          disabled={
+            (!draft.trim() && !image.image) ||
+            !!pending ||
+            image.busy ||
+            image.noText ||
+            (!baseImage && !image.image && !text)
+          }
           onClick={() => void submit()}
         >
           <ArrowUp size={17} />

@@ -1,6 +1,6 @@
 import { defaultsAI, profileFor, type Profile } from './ai-settings.js'
 import { Codex } from '@openai/codex-sdk'
-import { existsSync, mkdtempSync, rmdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmdirSync, writeFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -60,6 +60,7 @@ export async function runCodex(
   profile: Profile,
   outputSchema?: unknown,
   cancel?: AbortSignal,
+  image?: Uint8Array,
 ): Promise<string> {
   const params = sdkParams(profile)
   const env: Record<string, string> = {}
@@ -86,6 +87,7 @@ export async function runCodex(
     config: params.config,
   })
   const dir = mkdtempSync(join(tmpdir(), 'lingora-'))
+  const imagePath = join(dir, 'image.jpg')
   const timeout = AbortSignal.timeout(90000)
   const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout
   try {
@@ -97,18 +99,39 @@ export async function runCodex(
       webSearchMode: 'disabled',
       ...params.thread,
     })
-    const answer = (await thread.run(prompt, { signal, outputSchema })).finalResponse.trim()
+    if (image) writeFileSync(imagePath, image, { mode: 0o600, flag: 'wx' })
+    const turn = await thread.run(
+      image
+        ? [
+            { type: 'text', text: prompt },
+            { type: 'local_image', path: imagePath },
+          ]
+        : prompt,
+      { signal, outputSchema },
+    )
+    const answer = turn.finalResponse.trim()
     if (!answer) throw Error('empty response')
     return answer
   } catch (error) {
     if (process.env.LINGORA_DEBUG) console.error(error)
     if (signal.aborted) throw Error('Codex 请求超时，请检查网络后重试。')
-    if (/quota|usage limit|rate.limit/i.test(String(error))) throw Error('Codex 用量受限，请稍后重试。')
-    if (/unsupported|not supported|not available for|invalid model|service.tier/i.test(String(error)))
+    if (
+      image &&
+      /does not support image|image inputs? (are |is )?(not supported|unsupported)/i.test(
+        String(error),
+      )
+    )
+      throw Error('当前模型不支持图片，请切换模型或使用 Apple Vision。')
+    if (/quota|usage limit|rate.limit/i.test(String(error)))
+      throw Error('Codex 用量受限，请稍后重试。')
+    if (
+      /unsupported|not supported|not available for|invalid model|service.tier/i.test(String(error))
+    )
       throw Error('当前账号可能不支持此组合，请在 AI 设置中更换模型或推理强度，或关闭 Fast Mode。')
     throw Error('Codex 暂不可用，请检查网络、CLI 安装和登录状态（codex login）。')
   } finally {
     try {
+      if (image) rmSync(imagePath, { force: true })
       rmdirSync(dir)
     } catch {
       /* only remove empty work directories */

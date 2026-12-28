@@ -51,6 +51,22 @@ open out/Lingora.app
 
 Closing the main window keeps Lingora running. Press **⌘Q** to quit.
 
+## Image translation and Quick Chat
+
+Paste a screenshot with **⌘V**, drop an image, or click **Add image**. On macOS, **⌃⇧⌘4** copies a selected area to the clipboard. Use one image at a time, up to 16 MB and 5,000 recognized characters.
+
+- **Translate** places the recognized text in the source editor. Check the text and language, then press **⌘ Enter**. You can copy, play, and save the translation just like a typed sentence.
+- **Quick lookup** (⌥ Space) accepts screenshots directly. Press **Enter** to translate even a single word, or click **Quick Chat** to ask about the text. Follow-up questions can refer to the translation.
+- **AI Tutor** and the **Chat** tab in the selection panel accept images in the message composer. Send an image alone for automatic English ↔ Chinese translation, or add a question to discuss the text.
+
+Open **Settings → Image Translation** (⌘ ,) to set the defaults. The image preview shows which engine will run and lets you switch for this attachment.
+
+- **Smart** is the default for Translate, quick lookup, and AI Tutor. It uses Apple Vision for clear passages and selects GPT Vision for sparse text, low recognition confidence, or side-by-side blocks. These rules can misjudge a layout.
+- **Apple Vision** reads text on the Mac. Only the text and relevant context go to Codex for translation or questions.
+- **GPT Vision** sends the whole image through the Codex SDK to a vision-capable model. It can use graphics, colors, and layout. **Quick Chat** defaults to GPT Vision and has its own setting for quick lookup and selection chat. Each question about the attached image in quick lookup resends it while GPT Vision is selected.
+
+Attaching an image only creates a local preview and reads its text. Editing the source in Translate or quick lookup detaches the image. Lingora asks for permission before the first image upload and remembers your choice if you allow it. The entire frame, including any private background details, will be visible to the model. A temporary JPEG with a maximum long edge of 3,072 pixels is removed after the request. The learning database stores text history and preferences without images or thumbnails. GPT Vision requests use your Codex allowance and bypass the text translation cache.
+
 ## Interface language
 
 Lingora opens in English by default. Press **⌘,** to open **Settings**, preview **English** or **简体中文** in the top-right corner, then click **Save**. The change applies immediately to the main window, quick lookup, selection assistant, and desktop card. **Cancel** discards the preview.
@@ -211,6 +227,7 @@ Follow the [quick start](#quick-start) to install dependencies. Quit any running
 | `pnpm run check-ai` | Translate a test string online using the local Codex login |
 | `pnpm run package:mac` | Build the macOS app and verify its signature using Xcode Command Line Tools |
 | `node scripts/preview.mjs --packaged` | Run offline interaction tests against the packaged app |
+| `node scripts/image-preview.mjs` | Check local OCR, paste, drop, and chat inputs in the packaged app. Add `--live` for translation and follow-up questions through Codex |
 | `node scripts/panel-preview.mjs` | Test panel resizing, pinning, scrolling, and restoration in the packaged app. Add `--live` to translate a passage and capture the pinned panel |
 | `node scripts/preview.mjs --packaged --mixed-live` | Translate a mixed English and Chinese selection |
 | `node scripts/preview.mjs --packaged --quick-live` | Test both translation directions, bookmarking, and cache hits in quick lookup |

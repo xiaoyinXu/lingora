@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Bridge } from './store.js'
 const api: Bridge = {
+  imageSettings: () => ipcRenderer.invoke('image-settings'),
+  scanImage: (bytes) => ipcRenderer.invoke('scan-image', bytes),
   run: (action) => ipcRenderer.invoke('request', action),
   pronunciation: () => ipcRenderer.invoke('pronunciation'),
   dailySettings: () => ipcRenderer.invoke('daily-settings'),
@@ -16,8 +18,8 @@ const api: Bridge = {
       ipcRenderer.off('language', handle)
     }
   },
-  saveSettings: (key, voice, selection, ai, language, daily) =>
-    ipcRenderer.invoke('save-settings', key, voice, selection, ai, language, daily),
+  saveSettings: (key, voice, selection, ai, language, daily, images) =>
+    ipcRenderer.invoke('save-settings', key, voice, selection, ai, language, daily, images),
   selectionInfo: (open) => ipcRenderer.invoke('selection-info', open),
   panel: (action, id, height, width) => ipcRenderer.send('selection-panel', action, id, height, width),
   onManualResize: (fn) => {

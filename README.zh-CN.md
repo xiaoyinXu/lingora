@@ -51,6 +51,22 @@ open out/Lingora.app
 
 关闭主窗口后应用仍驻留，按 **⌘Q** 完全退出。
 
+## 图片翻译与快捷对话
+
+按 **⌘V** 粘贴截图、拖入图片，或点击「添加图片」。在 Mac 上按 **⌃⇧⌘4** 可以将选区截图复制到剪贴板。每次支持一张图片，上限 16 MB，识别结果最多 5,000 字符。
+
+- **中英翻译**会把识别结果填入原文框。检查文字和语言方向后按 **⌘ Enter** 翻译。译文可复制、朗读和收藏。
+- 在**快捷查词**（⌥ Space）中粘贴图片，按 **Enter** 翻译。即使图片里只有一个单词也会直接翻译。点击「快捷对话」（Quick Chat）可针对原文和已有译文继续提问。
+- 在主窗口 **AI 对话**或划词浮窗的**对话**输入框中添加图片，直接发送即可自动中英互译，也可以附上问题再发送。
+
+按 **⌘ ,** 打开「设置 → 图片翻译」选择默认引擎。图片预览会显示本次使用的引擎，也可以临时切换。
+
+- **智能选择（Smart）** 是中英翻译、快捷查词和主窗口 AI 对话的默认设置。清晰的段落用 Apple Vision。文字稀疏、识别置信度低或检测到并排文本时，用 GPT Vision。自动判断可能有误。
+- **Apple Vision** 在 Mac 上识别文字，只把文字和相关上下文发送给 Codex 翻译或回答问题。
+- **GPT Vision** 通过 Codex SDK 把整张图发送给支持图片输入的模型，能结合图形、颜色和排版回答问题。**快捷对话（Quick Chat）** 单独设置，默认为 GPT Vision，适用于快捷查词和划词浮窗。快捷查词中保留图片并使用 GPT Vision 时，每次追问都会重新发送图片。
+
+添加图片时只在本机预览和识别。手动修改翻译框或快捷查词中的原文，会移除图片附件。首次上传图片前会请求确认，允许后会记住授权。模型能看到整个画面，请留意背景中的私人信息。临时 JPEG 长边最多 3,072 像素，请求结束后删除。学习数据库保存文字历史和偏好，不保存图片或缩略图。GPT Vision 请求会消耗 Codex 额度，跳过文字翻译缓存。
+
 ## 界面语言
 
 默认使用英文。按 ⌘, 打开设置，在右上角切换语言可预览，保存后立即同步到主窗口、快捷查词、划词助手和桌面卡片。取消会放弃本次更改。偏好保存在 `~/.lingora/lingora.db`，不影响词典释义、学习内容、翻译方向或发音设置。系统服务菜单和 WidgetKit 组件使用 macOS 的本地化设置。
@@ -152,7 +168,7 @@ Lingora 通过 macOS 自带的 `/usr/bin/say` 在本机朗读，不调用 Codex�
 
 Electron 主进程负责 SQLite、全局快捷键和 Codex SDK，React 界面通过受限的 IPC 接口请求数据。
 
-离线查词、已生成的每日内容、收藏、复习和历史查询不调用 Codex。每日内容生成使用 Codex SDK。翻译、总结与深度讲解先查本地缓存。未命中时将对应文本发送给 Codex。对话发送当前消息及最近 6 轮上下文。应用不读取或保存登录口令，不需要在项目中配置 API Key。SDK 通过 [resources/codex-run](resources/codex-run) 调用本机 CLI，使用临时工作目录、只读沙箱和临时会话。优先查找 `~/.local/bin/codex`、Homebrew 常用路径和 PATH。
+离线查词、已生成的每日内容、收藏、复习和历史查询不调用 Codex。每日内容生成使用 Codex SDK。文本翻译、总结与深度讲解先查本地缓存。未命中时将对应文本发送给 Codex。对话发送当前消息及最近 6 轮上下文。应用不读取或保存登录口令，不需要在项目中配置 API Key。SDK 通过 [resources/codex-run](resources/codex-run) 调用本机 CLI，使用临时工作目录、只读沙箱和临时会话。优先查找 `~/.local/bin/codex`、Homebrew 常用路径和 PATH。
 
 ## 开发与测试
 
@@ -165,6 +181,7 @@ Electron 主进程负责 SQLite、全局快捷键和 Codex SDK，React 界面通
 | `pnpm run check-ai` | 通过本机 Codex 登录在线翻译一条测试文本 |
 | `pnpm run package:mac` | 构建本机 macOS 应用并验证临时签名，需要 Xcode Command Line Tools |
 | `node scripts/preview.mjs --packaged` | 用打包后的应用运行离线交互测试 |
+| `node scripts/image-preview.mjs` | 在打包版中验证本机文字识别、粘贴、拖放和对话输入。追加 `--live` 通过 Codex 实测图片翻译和追问 |
 | `node scripts/panel-preview.mjs` | 验证打包版浮窗缩放、固定、滚动和恢复，追加 `--live` 会实际翻译一段文字并截取固定浮窗 |
 | `node scripts/preview.mjs --packaged --mixed-live` | 在划词浮窗实际翻译一条英文夹中文的句子，会消耗 Codex 额度 |
 | `node scripts/preview.mjs --packaged --quick-live` | 额外测试快捷窗双向翻译、收藏和缓存，会消耗 Codex 额度 |

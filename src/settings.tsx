@@ -1,3 +1,5 @@
+import { ImagePrefs } from './image-prefs'
+import { imageDefaults, type ImageSettings } from '../desktop/image-settings'
 import { DailyPrefs } from './daily-prefs'
 import { dailyDefaults, type DailySettings } from '../desktop/daily-settings'
 import type { Language } from '../desktop/language'
@@ -8,6 +10,7 @@ import { defaultsAI, type AIInfo, type AISettings } from '../desktop/ai-settings
 import { AssistantPrefs } from './selection'
 import { selectionDefaults, type SelectionInfo } from '../desktop/selection'
 import {
+  Image as ImageIcon,
   Globe2,
   Sunrise,
   Sparkles,
@@ -52,7 +55,33 @@ function SettingsForm({
 }) {
   const { t, language, message: localize } = useLanguage()
   const languageChanged = language !== originalLanguage
-  const [tab, choose] = useState<'key' | 'voice' | 'selection' | 'ai' | 'daily'>('key')
+  const [tab, choose] = useState<'key' | 'voice' | 'selection' | 'ai' | 'daily' | 'images'>('key')
+  const [images, setImages] = useState<ImageSettings>()
+  const [imageChanged, markImages] = useState(false)
+  const [imageError, warnImages] = useState('')
+  function editImages(value: ImageSettings) {
+    setImages(value)
+    markImages(true)
+    warnImages('')
+  }
+  useEffect(() => {
+    if (tab !== 'images' || images) return
+    let active = true
+    api
+      .imageSettings()
+      .then((value) => {
+        if (active) {
+          setImages(value)
+          warnImages('')
+        }
+      })
+      .catch(() => {
+        if (active) warnImages(t('无法读取图片翻译设置，请重试。'))
+      })
+    return () => {
+      active = false
+    }
+  }, [tab, images])
   const [daily, setDaily] = useState<DailySettings>()
   const [dailyChanged, markDaily] = useState(false)
   const [dailyError, dailyWarn] = useState('')
@@ -170,12 +199,19 @@ function SettingsForm({
           aiChanged ? ai?.prefs : undefined,
           languageChanged ? language : undefined,
           dailyChanged ? daily : undefined,
+          imageChanged ? images : undefined,
         ),
         language,
       )
     } catch (e) {
       const message = String(e).split('Error: ').pop()!
       if (
+        message.includes('图片翻译') ||
+        (imageChanged && !changed && !aiChanged && !dailyChanged && !dirty && !modified)
+      ) {
+        choose('images')
+        warnImages(localize(message))
+      } else if (
         message.includes('每日英语') ||
         (dailyChanged && !changed && !aiChanged && !dirty && !modified)
       ) {
@@ -198,7 +234,9 @@ function SettingsForm({
     <dialog
       lang={language}
       ref={ref}
-      className={tab === 'ai' || tab === 'daily' ? 'settings wideSettings' : 'settings'}
+      className={
+        tab === 'ai' || tab === 'daily' || tab === 'images' ? 'settings wideSettings' : 'settings'
+      }
       aria-labelledby="settings-title"
       onCancel={(e) => {
         e.preventDefault()
@@ -255,8 +293,17 @@ function SettingsForm({
           <Sunrise size={16} />
           {t('每日英语')}
         </button>
+        <button aria-pressed={tab === 'images'} onClick={() => choose('images')}>
+          <ImageIcon size={16} />
+          {t('图片翻译')}
+        </button>
       </div>
-      {tab === 'daily' ? (
+      {tab === 'images' ? (
+        <>
+          {images && <ImagePrefs prefs={images} edit={editImages} />}
+          {imageError && <div role="alert">{imageError}</div>}
+        </>
+      ) : tab === 'daily' ? (
         <>
           {daily ? (
             <DailyPrefs prefs={daily} edit={editDaily} />
@@ -372,6 +419,10 @@ function SettingsForm({
           className="plain"
           disabled={pending}
           onClick={() => {
+            if (tab === 'images') {
+              editImages({ ...imageDefaults })
+              return
+            }
             if (tab === 'daily') {
               editDaily(dailyDefaults())
               return

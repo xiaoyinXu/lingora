@@ -33,6 +33,7 @@ type NativeEvent = PanelEvent | { kind: 'result'; text: string }
 export class SelectionAssistant {
   private native?: Native
   private panel: BrowserWindow
+  pickingImage = false
   private pinned = false
   private keepOnScroll = false
   private nativeResize = false
@@ -376,7 +377,7 @@ export class SelectionAssistant {
     if (this.ready && this.active) this.panel.webContents.send('selection', this.active)
   }
   dismissPassive() {
-    if (!this.pinned) this.dismiss()
+    if (!this.pinned && !this.pickingImage) this.dismiss()
   }
   dismiss() {
     this.keepOnScroll = false

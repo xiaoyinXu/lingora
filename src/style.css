@@ -2009,3 +2009,194 @@ html:lang(en) .profile span {
   gap: 6px;
   line-height: 1.5;
 }
+
+/* Keep image controls inside the existing editor and chat surfaces. */
+.imagePreview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  color: var(--green);
+  background: #eff7f3;
+  border: 1px solid #d5e9e0;
+  padding: 8px 10px;
+  border-radius: 11px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.imagePreview img {
+  width: 52px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 5px;
+  background: white;
+  flex: none;
+}
+.imageDescription {
+  min-width: 0;
+  flex: 1;
+}
+.imageDescription span {
+  display: -webkit-box;
+  color: #57746c;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.editors .imagePreview,
+.tutor .imagePreview {
+  margin-bottom: 12px;
+}
+.selectionChat .imagePreview {
+  margin-top: 10px;
+}
+.quickImage {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 11px 16px;
+}
+.quickImage .imagePreview {
+  flex: 1;
+}
+.quickImage .soft {
+  padding: 9px 12px;
+  font-size: 13px;
+}
+.quickImage button[aria-pressed=true] {
+  background: var(--green);
+  color: white;
+}
+.quick .selectionChat {
+  padding: 0 18px 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.quick .selectionCompose {
+  margin-top: 3px;
+}
+.selectionCompose .imagePicker,
+.compose .imagePicker {
+  color: var(--green);
+  background: transparent;
+  flex: none;
+}
+.selectionCompose .imagePicker:hover:not(:disabled),
+.compose .imagePicker:hover:not(:disabled) {
+  color: var(--green);
+  background: var(--soft);
+}
+.bubble {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.quick.chatOpen .quickImage {
+  padding-block: 7px;
+}
+.quick.chatOpen .quickImage .imagePreview {
+  padding-block: 4px;
+}
+.quick.chatOpen .quickImage img {
+  height: 30px;
+}
+.imageDescription select {
+  background: transparent;
+  color: var(--green);
+  border: 0;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  max-width: 100%;
+}
+.quick.chatOpen .quickTranslation {
+  padding: 0 18px 2px;
+}
+.quick.chatOpen .quickOutput {
+  padding: 5px 13px 10px;
+}
+.quick.chatOpen .quickAnswer {
+  font-size: 15px;
+  max-height: 64px;
+  overflow: auto;
+}
+.quick.chatOpen .selectionThread {
+  max-height: 136px;
+}
+.quick.chatOpen .selectionCompose {
+  position: sticky;
+  bottom: 0;
+  background: white;
+}
+
+.settings:lang(en), .settings:lang(en):not(.wideSettings) { width: 738px; }
+.settings:lang(zh-CN):not(.wideSettings) { width: 610px; }
+.settings .prefsTabs button { white-space: nowrap; gap: 5px; }
+.imagePrefs { margin-top: 22px; }
+.imagePrefs h3 { font-size: 16px; }
+.imagePrefs p {
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 4px 0 0;
+  color: #667b73;
+}
+.imageOptions { display: grid; gap: 9px; margin: 17px 0 20px; }
+.imageOptions label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 13px 16px;
+  border: 1px solid #dfe8e2;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.imageOptions label:hover { border-color: #83bbac; }
+.imageOptions input { opacity: 0; position: absolute; width: 1px; height: 1px; }
+.imageOptions label:has(:focus-visible) { outline: 2px solid #71b29f; }
+.imageOptions label > span {
+  flex: none;
+  margin-left: auto;
+  border: 1px solid #b9ccc3;
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+}
+.imagePrefs svg { color: #477869; }
+.imagePrefs b { font-size: 14px; font-weight: 590; }
+.imageOptions .chosen { background: #eef8f3; border-color: #5eaf97; }
+.imageOptions .chosen > svg, .imageOptions .chosen b { color: var(--green); }
+.imageOptions .chosen > span { border-color: var(--green); background: var(--green); }
+.imageOptions .chosen > span svg { color: white; }
+.imageChatPref { gap: 14px; padding: 0 3px; }
+.imageChatPref select {
+  font-weight: 520;
+  background: #fff;
+  padding: 8px 10px;
+  border: 1px solid #d6e2dc;
+  border-radius: 9px;
+  width: 150px;
+}
+.imageNotice {
+  padding: 12px 14px;
+  background: #f4f7f5;
+  border-radius: 9px;
+  margin-top: 18px;
+  color: #516961;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 13px;
+  line-height: 1.5;
+}
+@media (max-height: 740px) {
+  .imagePrefs { margin-top: 14px; }
+  .imageOptions { margin: 12px 0; gap: 6px; }
+  .imageOptions label { padding-block: 8px; }
+  .imageNotice { margin-top: 12px; padding: 8px; }
+}

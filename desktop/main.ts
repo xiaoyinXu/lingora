@@ -1,3 +1,5 @@
+import type { ImageSettings } from './image-settings.js'
+import { chosenImage, readImage } from './image.js'
 import { listenChrome } from './chrome.js'
 import type { DailySettings } from './daily-settings.js'
 import { type Language, type Message, translate } from './language.js'
@@ -37,6 +39,7 @@ if (testing) app.disableHardwareAcceleration()
 const root = app.getAppPath()
 let main: BrowserWindow, quick: BrowserWindow, store: Store
 let quitting = false
+let pickingQuickImage = false
 let card: DesktopCard
 let assistant: SelectionAssistant
 const speech = new MacSpeech(testing ? profileDir : undefined)
@@ -84,7 +87,10 @@ function makeWindow(small: boolean) {
     }
   })
   if (small) {
-    if (!testing) win.on('blur', () => win.hide())
+    if (!testing)
+      win.on('blur', () => {
+        if (!pickingQuickImage) win.hide()
+      })
     win.on('hide', () => {
       if (!quitting) win.webContents.send('ui', 'reset-quick')
     })
@@ -166,6 +172,35 @@ else
         if (event.type === 'mouseDown') assistant.dismissPassive()
       })
     }
+    ipcMain.handle('image-settings', () => store.readImages())
+    const scanning = new Set<number>()
+    ipcMain.handle('scan-image', async ({ sender }, bytes?: Uint8Array) => {
+      const win = BrowserWindow.fromWebContents(sender)
+      const panel = assistant.isPanel(sender)
+      if (!win || (win !== main && win !== quick && !panel)) throw Error('未知窗口')
+      const id = sender.id
+      if (scanning.has(id)) throw Error('正在识别图片…')
+      scanning.add(id)
+      try {
+        if (bytes === undefined) {
+          if (panel) assistant.pickingImage = true
+          if (win === quick) pickingQuickImage = true
+          const choice = await dialog.showOpenDialog(win, {
+            properties: ['openFile'],
+            filters: [
+              { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'heic', 'tif', 'tiff'] },
+            ],
+          })
+          if (choice.canceled || !choice.filePaths.length) return
+          bytes = await chosenImage(choice.filePaths[0])
+        }
+        return await readImage(bytes)
+      } finally {
+        scanning.delete(id)
+        if (panel) assistant.pickingImage = false
+        if (win === quick) pickingQuickImage = false
+      }
+    })
     function refreshWindows() {
       if (quitting) return
       for (const win of [main, quick]) if (!win.isDestroyed()) win.webContents.send('ui', 'refresh')
@@ -173,6 +208,31 @@ else
     ipcMain.handle('request', async ({ sender }, action: Action) => {
       if (sender !== main.webContents && sender !== quick.webContents && !assistant.isPanel(sender))
         throw Error('未知窗口')
+      if (action.op === 'vision' && !store.imageConsent()) {
+        const owner = BrowserWindow.fromWebContents(sender)
+        if (!owner) throw Error('未知窗口')
+        const t = (key: Message) => translate(store.readLanguage(), key)
+        const panel = assistant.isPanel(sender)
+        if (panel) assistant.pickingImage = true
+        if (owner === quick) pickingQuickImage = true
+        try {
+          const reply = await dialog.showMessageBox(owner, {
+            type: 'question',
+            message: t('允许将图片发送给 GPT？'),
+            detail: t(
+              'GPT Vision 会通过 Codex 发送整张图片，包括背景中的信息。之后使用该引擎时不再询问。可切换到 Apple Vision 仅发送文字。',
+            ),
+            buttons: [t('允许并发送'), t('取消')],
+            defaultId: 1,
+            cancelId: 1,
+          })
+          if (reply.response !== 0) throw Error('已取消发送图片。')
+          store.allowImages()
+        } finally {
+          if (panel) assistant.pickingImage = false
+          if (owner === quick) pickingQuickImage = false
+        }
+      }
       const result = await store.run(action)
       if (!['state', 'suggest'].includes(action.op)) {
         if (action.op === 'save' || action.op === 'remove') card.updateDaily()
@@ -216,17 +276,21 @@ else
         ai?: AISettings,
         language?: Language,
         dailyPrefs?: DailySettings,
+        images?: ImageSettings,
       ) => {
         if (sender !== main.webContents) throw Error('只能在主窗口修改设置。')
         const prefs = voice === undefined ? undefined : validate((await speech.voices()).options, voice)
         const helper = selection === undefined ? undefined : validateSelection(selection)
         const current = shortcut.status()
         if (key === undefined || (key === current.accelerator && current.registered)) {
-          store.savePreferences(undefined, prefs, helper, ai, language, dailyPrefs)
+          store.savePreferences(undefined, prefs, helper, ai, language, dailyPrefs, images)
         } else
           shortcut.change(key, (next) =>
-            store.savePreferences(next, prefs, helper, ai, language, dailyPrefs),
+            store.savePreferences(next, prefs, helper, ai, language, dailyPrefs, images),
           )
+        if (images)
+          for (const win of BrowserWindow.getAllWindows())
+            win.webContents.send('ui', 'image-settings')
         if (helper || language !== undefined) assistant.configure()
         if (language !== undefined) {
           updateMenu()

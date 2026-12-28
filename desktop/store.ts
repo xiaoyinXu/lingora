@@ -1,3 +1,5 @@
+import { imageDefaults, validateImageSettings, type ImageSettings } from './image-settings.js'
+import { askVision, type VisionAction } from './vision.js'
 import { dailyDefaults, validateDaily, type DailySettings } from './daily-settings.js'
 import { randomUUID } from 'node:crypto'
 import { Daily, type Lesson, type Part, type generateDaily } from './daily.js'
@@ -26,6 +28,7 @@ import {
   type Profile,
 } from './ai-settings.js'
 import { catalog } from './models.js'
+import { translationTarget } from './translation.js'
 import { ask, sceneFor, type Task, type Context } from './ai.js'
 
 export type Entry = {
@@ -46,12 +49,19 @@ export type EventRow = {
   time: number
 }
 export type Action =
+  | VisionAction
   | { op: 'lookup' | 'suggest'; text: string }
   | { op: 'save'; item: Item }
   | { op: 'remove'; id: number }
   | { op: 'grade'; id: number; grade: Grade }
   | { op: 'ai'; task: Exclude<Task, 'discuss'>; text: string }
   | { op: 'discuss'; text: string; question: string; history: Context }
+  | {
+      op: 'imageChat'
+      text: string
+      question: string
+      selection?: { text: string; history: Context }
+    }
   | { op: 'state' | 'resetChat' }
 
 const scheduler = fsrs({ enable_fuzz: false })
@@ -232,6 +242,25 @@ export class Store {
       )
       .get(text, text) as (Entry & { frequency: number }) | undefined
   }
+  readImages(): ImageSettings {
+    const raw = this.db.prepare("SELECT value FROM settings WHERE key='imageSettings'").get()?.value
+    if (typeof raw === 'string') {
+      try {
+        return validateImageSettings(JSON.parse(raw))
+      } catch {
+        /* fall back to defaults */
+      }
+    }
+    return { ...imageDefaults }
+  }
+  imageConsent() {
+    return (
+      this.db.prepare("SELECT value FROM settings WHERE key='imageConsent'").get()?.value === 'yes'
+    )
+  }
+  allowImages() {
+    this.db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('imageConsent','yes')").run()
+  }
   savePreferences(
     key?: string,
     voice?: Pronunciation,
@@ -239,6 +268,7 @@ export class Store {
     ai?: AISettings,
     language?: Language,
     daily?: DailySettings,
+    images?: ImageSettings,
   ) {
     this.atomic(() => {
       if (key !== undefined) this.writeShortcut(key)
@@ -247,6 +277,10 @@ export class Store {
         if (!validLanguage(language)) throw Error('语言选项无效。')
         this.db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('language',?)").run(language)
       }
+      if (images !== undefined)
+        this.db
+          .prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('imageSettings',?)")
+          .run(JSON.stringify(validateImageSettings(images)))
       if (daily !== undefined)
         this.db
           .prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('daily',?)")
@@ -318,6 +352,14 @@ export class Store {
       this.db.exec('ROLLBACK')
       throw error
     }
+  }
+  private discussionHistory(history: Context) {
+    if (!Array.isArray(history)) throw Error('请检查输入长度。')
+    return history.slice(-6).map((turn) => ({
+      // An image turn can include OCR text, a blank line and a follow-up question.
+      source: clean(turn?.source, 5000 + 2 + 1000),
+      result: clean(turn?.result, 20000),
+    }))
   }
   async run(a: Action): Promise<Reply> {
     switch (a.op) {
@@ -392,14 +434,58 @@ export class Store {
       case 'resetChat':
         this.db.exec('UPDATE conversation SET start=(SELECT coalesce(max(id),0) FROM events)')
         break
+      case 'vision': {
+        if (!this.imageConsent()) throw Error('已取消发送图片。')
+        const scope = a.scope
+        if (!['translate', 'chat', 'discuss'].includes(scope)) throw Error('不支持的任务')
+        const question = a.question ? clean(a.question, scope === 'discuss' ? 1000 : 5000) : ''
+        if (scope === 'translate' && question) throw Error('不支持的任务')
+        const passage = scope === 'discuss' && a.passage ? clean(a.passage) : ''
+        const history = !question
+          ? []
+          : scope === 'discuss'
+            ? this.discussionHistory(a.history || [])
+            : this.chats(6).map(({ source, result }) => ({ source, result }))
+        const profile = profileFor(this.readAI(), question ? 'chat' : 'translate')
+        const result = await askVision({ ...a, question, passage, history }, profile)
+        this.log(
+          scope === 'translate' ? result.target! : scope,
+          [passage, result.source].filter(Boolean).join('\n\n'),
+          result.answer,
+        )
+        return result
+      }
+      case 'imageChat': {
+        const text = clean(a.text)
+        const question = a.question === '' ? '' : clean(a.question, a.selection ? 1000 : 5000)
+        const selected = a.selection?.text ? clean(a.selection.text) : ''
+        const source = question ? text + '\n\n' + question : text
+        const passage = selected ? selected + '\n\n' + text : text
+        const task = question ? 'discuss' : translationTarget(text)
+        const profile = profileFor(this.readAI(), sceneFor(task))
+        const context = !question
+          ? []
+          : a.selection
+            ? this.discussionHistory(a.selection.history)
+            : this.chats(6).map(({ source, result }) => ({ source, result }))
+        const answer = await this.provider(
+          task,
+          question || text,
+          context,
+          profile,
+          question ? passage : undefined,
+        )
+        this.log(
+          a.selection ? 'discuss' : 'chat',
+          selected ? selected + '\n\n' + source : source,
+          answer,
+        )
+        return { answer }
+      }
       case 'discuss': {
         const passage = clean(a.text)
         const question = clean(a.question, 1000)
-        if (!Array.isArray(a.history)) throw Error('请检查输入长度。')
-        const history = a.history.slice(-6).map((turn) => ({
-          source: clean(turn?.source, 1000),
-          result: clean(turn?.result, 20000),
-        }))
+        const history = this.discussionHistory(a.history)
         const profile = profileFor(this.readAI(), sceneFor('discuss'))
         const answer = await this.provider('discuss', question, history, profile, passage)
         this.log('discuss', passage + '\n\n' + question, answer)
@@ -435,11 +521,15 @@ export type Reply = {
   state?: Snapshot
   entry?: Entry
   answer?: string
+  source?: string
+  target?: 'en' | 'zh'
   cached?: boolean
   suggestions?: string[]
   corrections?: Correction[]
 }
 export type Bridge = {
+  imageSettings: () => Promise<ImageSettings>
+  scanImage: (bytes?: Uint8Array) => Promise<import('./image.js').ImageText | undefined>
   run: (action: Action) => Promise<Reply>
   aiSettings: () => Promise<AIInfo>
   pronunciation: () => Promise<VoiceSettings>
@@ -447,8 +537,17 @@ export type Bridge = {
   listenSelection: (fn: (value: SelectionPayload | null) => void) => () => void
   panel: (
     action:
-      | 'ready' | 'resize' | 'close' | 'detail' | 'pin' | 'unpin' | 'saved' | 'reader' | 'reset'
-      | 'keep-on-scroll' | 'dismiss-on-scroll',
+      | 'ready'
+      | 'resize'
+      | 'close'
+      | 'detail'
+      | 'pin'
+      | 'unpin'
+      | 'saved'
+      | 'reader'
+      | 'reset'
+      | 'keep-on-scroll'
+      | 'dismiss-on-scroll',
     id: number,
     height?: number,
     width?: number,
@@ -469,6 +568,7 @@ export type Bridge = {
     ai?: AISettings,
     language?: Language,
     daily?: DailySettings,
+    images?: ImageSettings,
   ) => Promise<Shortcut>
   speak: (text: string, preview?: Pronunciation) => Promise<void>
   stopSpeech: () => void
