@@ -406,6 +406,10 @@ function SelectionView({ item }: { item: SelectionPayload }) {
   const started = useRef(false)
   const [saved, save] = useState(item.saved)
   const [editing, edit] = useState(false)
+  const needsKeyboard = view === 'chat' || editing
+  useLayoutEffect(() => {
+    api.panel(needsKeyboard ? 'input' : 'passive', id)
+  }, [id, needsKeyboard])
   const [note, write] = useState('')
   const [message, notify] = useState('')
   const [reading, read] = useState('')
@@ -720,6 +724,7 @@ function SelectionView({ item }: { item: SelectionPayload }) {
         {editing && (
           <div className="row manual">
             <input
+              autoFocus
               placeholder={t('输入中文释义或笔记')}
               maxLength={500}
               value={note}

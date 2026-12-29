@@ -21,6 +21,7 @@ const api: Bridge = {
   saveSettings: (key, voice, selection, ai, language, daily, images) =>
     ipcRenderer.invoke('save-settings', key, voice, selection, ai, language, daily, images),
   selectionInfo: (open) => ipcRenderer.invoke('selection-info', open),
+  copySelectionText: (text) => ipcRenderer.invoke('selection-copy', text),
   panel: (action, id, height, width) => ipcRenderer.send('selection-panel', action, id, height, width),
   onManualResize: (fn) => {
     const handler = (_event: unknown, id: number) => fn(id)

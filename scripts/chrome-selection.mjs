@@ -256,6 +256,22 @@ try {
     if (item.autoTranslate) await frame.locator('.selectionAnswer').waitFor()
     const selector = target === 'word' ? '.sense' : '.selectionBar'
     assert.equal(await frame.locator(selector).innerText(), await panel.locator(selector).innerText())
+    if (target === 'word') {
+      const canTakeFocus = () =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()
+            .find((w) => w.webContents.getURL().endsWith('#selection'))
+            .isFocusable(),
+        )
+      assert.equal(await canTakeFocus(), false)
+      const speaker = panel.getByRole('button', { name: 'Read aloud', exact: true })
+      await speaker.click()
+      await speaker.waitFor({ timeout: 10000 })
+      assert.equal(await canTakeFocus(), false)
+      assert.equal(await page.evaluate(() => getSelection().toString().trim()), text)
+      assert.equal(await page.evaluate(() => document.hasFocus()), true)
+      console.log('Read aloud kept the panel non-focusable and Chrome selection intact')
+    }
     await capture((passive ? 'passive-' : '') + target, { x, y })
     console.log('Chrome selected', text, '→', await frame.locator(selector).innerText())
     return { x, y }

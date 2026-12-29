@@ -101,7 +101,9 @@ export function CopyText({ text, onError }: { text: string; onError?: (message: 
       label={t('复制')}
       onClick={async () => {
         try {
-          await navigator.clipboard.writeText(text)
+          if (location.hash === '#selection' && !document.hasFocus())
+            await api.copySelectionText(text)
+          else await navigator.clipboard.writeText(text)
           set(true)
           setTimeout(() => set(false), 1500)
         } catch {

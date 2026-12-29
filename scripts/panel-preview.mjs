@@ -1,7 +1,7 @@
 // Run against the packaged app and its isolated SQLite test profile.
 import { _electron as electron } from 'playwright-core'
 import { basename, dirname, join } from 'node:path'
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 
@@ -20,6 +20,22 @@ try {
   panel.setDefaultTimeout(4000)
   await panel.waitForSelector('.selectionRoot', { state: 'attached' })
   const button = (name) => panel.getByRole('button', { name, exact: true })
+  const focusable = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().endsWith('#selection'))
+        .isFocusable(),
+    )
+  const speechFiles = () => readdirSync(profile).filter((name) => name.endsWith('.aiff'))
+  async function checkSpeech(label) {
+    const previous = speechFiles()
+    assert.equal(await focusable(), false)
+    await button(label).click()
+    await button(label).waitFor({ timeout: 10000 })
+    const recorded = speechFiles().find((name) => !previous.includes(name))
+    assert.ok(recorded && statSync(join(profile, recorded)).size > 512, label)
+    assert.equal(await focusable(), false)
+  }
   const bounds = () =>
     app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()
@@ -140,6 +156,7 @@ try {
   await show('deliberate')
   await panel.locator('.sense').waitFor()
   await waitSize(392)
+  await checkSpeech('Read aloud')
   await button('Pin window').click()
   await blur()
   await show('different', 'gesture')
@@ -161,6 +178,7 @@ try {
   await move('.edge-s')
   await button('Chat').click()
   await waitSize(620, 365)
+  assert.equal(await focusable(), true)
   await button('Pin window').click()
   await blur()
   await button('Unpin window').click()
@@ -203,6 +221,17 @@ try {
   await panel.locator('.selectionWrap').waitFor({ state: 'detached' })
   console.log('Double-click reset, reopen and Escape passed')
 
+  // A missing definition offers a note field. Only the field needs keyboard focus.
+  await show('lingorafocustest', 'gesture')
+  await button('Save to Vocabulary').click()
+  const note = panel.locator('.manual input')
+  await note.waitFor()
+  assert.equal(await focusable(), true)
+  await note.fill('A manual definition')
+  await close()
+  assert.equal(await focusable(), false)
+  await assert.rejects(panel.evaluate(() => window.lingora.copySelectionText('no selection')))
+
   // Hold replies in this test process so scrolling is deterministic both during
   // and after each request, without sending any text to Codex.
   await app.evaluate(({ ipcMain }) => {
@@ -238,6 +267,13 @@ try {
     await button(action).click()
     await panel.locator('.selectionPair [role=status]').waitFor()
     await finishRequest('.selectionAnswer')
+    if (action === 'Translate') {
+      await checkSpeech('Read aloud')
+      await checkSpeech('Read translation')
+      // The test profile validates the IPC without touching the system clipboard.
+      await panel.evaluate(() => window.lingora.copySelectionText('Test response'))
+      assert.equal(await focusable(), false)
+    }
   }
   await button('Chat').click()
   const draft = panel.locator('.selectionCompose textarea')
@@ -261,6 +297,8 @@ try {
   await button('Chat').click()
   await button('Look up').click()
   await panel.locator('.wordHeading').waitFor()
+  assert.equal(await focusable(), false)
+  await checkSpeech('Read aloud')
   await button('Pin window').click()
   await scroll()
   await outside('dismiss')

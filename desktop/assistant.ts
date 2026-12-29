@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, screen, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, screen, shell, systemPreferences } from 'electron'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import {
@@ -68,6 +68,10 @@ export class SelectionAssistant {
       frame: false,
       transparent: true,
       type: 'panel',
+      // showInactive only covers the initial reveal. A speaker click must
+      // reach Chromium without making the panel the macOS key window.
+      focusable: false,
+      acceptFirstMouse: true,
       resizable: true,
       minWidth: minPanel.width,
       minHeight: 58,
@@ -92,6 +96,14 @@ export class SelectionAssistant {
     this.panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     this.panel.webContents.on('will-navigate', (e) => e.preventDefault())
     this.panel.on('blur', () => this.dismissPassive())
+    // Chromium's async clipboard requires a focused document. Keep the
+    // write-only fallback scoped to a visible selection and its own renderer.
+    ipcMain.handle('selection-copy', ({ sender }, text: string) => {
+      if (sender !== this.panel.webContents || !this.active || (!testing && !this.panel.isVisible()))
+        throw Error('未知窗口')
+      if (typeof text !== 'string' || !text || text.length > 20000) throw Error('请检查输入长度。')
+      if (!testing) clipboard.writeText(text)
+    })
     // macOS can claim the outside border before Chromium receives a pointer event.
     // Only user-driven resizing emits will-resize. Auto layout must never be saved.
     this.panel.on('will-resize', () => {
@@ -162,6 +174,12 @@ export class SelectionAssistant {
           return
         }
         if (!this.active || this.active.id !== id) return
+        if (action === 'input' || action === 'passive') {
+          const input = action === 'input'
+          this.panel.setFocusable(input)
+          if (input && !testing) this.panel.focus()
+          return
+        }
         if (action === 'resize' && this.nativeResize) return
         if (action === 'pin' || action === 'unpin') this.pinned = action === 'pin'
         if (action === 'keep-on-scroll' || action === 'dismiss-on-scroll')
@@ -388,6 +406,7 @@ export class SelectionAssistant {
     this.fallback = undefined
     if (this.active && !this.panel.isDestroyed()) {
       this.panel.hide()
+      this.panel.setFocusable(false)
       this.panel.webContents.send('selection', null)
     }
     this.active = undefined

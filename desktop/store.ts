@@ -538,6 +538,8 @@ export type Bridge = {
   panel: (
     action:
       | 'ready'
+      | 'input'
+      | 'passive'
       | 'resize'
       | 'close'
       | 'detail'
@@ -553,6 +555,7 @@ export type Bridge = {
     width?: number,
   ) => void
   onManualResize: (listener: (id: number) => void) => () => void
+  copySelectionText: (text: string) => Promise<void>
   resizePanel: (id: number, edge: ResizeEdge, size: PanelSize, finish: boolean) => void
   movePanel: (id: number, x: number, y: number) => void
   language: () => Promise<Language>
