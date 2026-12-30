@@ -128,9 +128,11 @@ The Services menu is also available in other modes. The global shortcut tries to
 
 ### Work with a selection
 
-- **Translate** shows the original and translation together. Scroll, copy, and play each independently.
+The floating window keeps the selection on the left and shows the translation, summary, or conversation on the right. The two sides scroll independently. Below 600 pixels wide, the window stacks them vertically.
+
+- **Translate** lets you copy or play the original and translation separately.
 - **Summarize** produces a Chinese summary.
-- **Chat** quotes the selection. Press Enter to send a question or Shift+Enter for a new line. Switching actions preserves results and chat for the current selection.
+- **Chat** keeps the input below the conversation as messages scroll. Press Enter to send a question or Shift+Enter for a new line. Switching actions preserves results and chat for the current selection.
 
 Drag any of the four borders or an empty area of the toolbar to move the panel. Drag a corner to resize it. Releasing the pointer saves the size in SQLite for subsequent expanded views. The initial action menu starts compact. Double-click an edge or corner to restore automatic sizing. The diagonal arrows temporarily expand the panel for reading.
 

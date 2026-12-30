@@ -7,6 +7,7 @@ import {
   panelBounds,
   resizeBounds,
   minPanel,
+  readingWidth,
   edges,
   type PanelSize,
   type ResizeEdge,
@@ -187,7 +188,7 @@ export class SelectionAssistant {
         if (action === 'reset') this.store.writePanelSize()
         const manual = action === 'reader' || action === 'saved'
         if (manual) {
-          const size = action === 'reader' ? { width: 760, height: 590 } : this.store.readPanelSize()
+          const size = action === 'reader' ? { width: readingWidth, height: 590 } : this.store.readPanelSize()
           if (!size) return
           width = size.width
           height = size.height
@@ -379,6 +380,10 @@ export class SelectionAssistant {
     this.active = {
       ...selection,
       hasSize: !!this.store.readPanelSize(),
+      readingWidth: Math.min(
+        readingWidth,
+        screen.getDisplayNearestPoint(this.position).workArea.width - 16,
+      ),
       id: ++this.serial,
       auto,
       preview: auto && event.kind === 'gesture',

@@ -330,7 +330,7 @@ try {
       await checkPair(await page.locator('#sentence').innerText(), events[0].result)
       const { x, y, width } = (await geometry()).bounds
       assert.deepEqual({ x, y }, to)
-      assert.equal(width, 392)
+      assert.equal(width, 760)
       await dragPanel()
       console.log('Single-click translation, bilingual text and drag before and after expansion passed')
       await button(panel, 'Summarize').click()
@@ -346,7 +346,7 @@ try {
       for (const root of [panel, frame]) await button(root, 'Chat').click()
       assert.equal((await state()).events.length, 2)
       assert.equal(
-        await panel.locator('.selectedPassage').innerText(),
+        await panel.locator('.selectionSource').innerText(),
         await page.locator('#sentence').innerText(),
       )
       for (const [i, q] of [

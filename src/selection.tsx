@@ -192,6 +192,23 @@ export function SelectionChat({
     log.scrollTop = log.scrollHeight
     if (!pending) input.current?.focus({ preventScroll: true })
   }, [history, pending, visible])
+  useLayoutEffect(() => {
+    if (!visible || quick) return
+    const log = transcript.current!
+    let followLatest = true
+    const track = () => {
+      followLatest = log.scrollHeight - log.scrollTop - log.clientHeight < 3
+    }
+    const observer = new ResizeObserver(() => {
+      if (followLatest) log.scrollTop = log.scrollHeight
+    })
+    log.addEventListener('scroll', track)
+    observer.observe(log)
+    return () => {
+      log.removeEventListener('scroll', track)
+      observer.disconnect()
+    }
+  }, [visible, quick])
   async function submit() {
     const question = draft.trim()
     const photo = image.image
@@ -238,7 +255,6 @@ export function SelectionChat({
   }
   return (
     <div hidden={!visible} className="selectionChat imageInput" {...image.handlers}>
-      {!quick && <div className="selectedPassage">{text}</div>}
       <div className="selectionThread" ref={transcript} role="log">
         {history.map(({ source, result }, i) => (
           <React.Fragment key={i}>
@@ -560,6 +576,7 @@ function SelectionView({ item }: { item: SelectionPayload }) {
   )
   const compact = !expanded && !item.preview && !editing && !message
   const target = view === 'translate' || view === 'summary' ? view : undefined
+  const showPanes = !!target || view === 'chat'
   const error = errors[target ?? 'explain']
   return (
     <div
@@ -570,6 +587,7 @@ function SelectionView({ item }: { item: SelectionPayload }) {
         pinned ? 'pinned' : '',
         expanded ? 'expanded' : '',
       ].join(' ')}
+      style={showPanes && mode === 'auto' ? { width: item.readingWidth } : undefined}
       ref={body}
     >
       <section className="bubblePanel">
@@ -639,8 +657,8 @@ function SelectionView({ item }: { item: SelectionPayload }) {
             {star}
           </div>
         )}
-        {target && (
-          <>
+        <div className="selectionPanes" data-view={view} data-source={kind} hidden={!showPanes}>
+          {showPanes && (
             <div className="selectionPair">
               <div className="row">
                 <span>{kind === 'zh' ? t('中文') : t('英语')}</span>
@@ -650,6 +668,8 @@ function SelectionView({ item }: { item: SelectionPayload }) {
               </div>
               <div className="selectionSource">{text}</div>
             </div>
+          )}
+          {target && (
             <div className="selectionPair target">
               {busy[target] ? (
                 <div className="row" role="status">
@@ -679,9 +699,9 @@ function SelectionView({ item }: { item: SelectionPayload }) {
                 )
               )}
             </div>
-          </>
-        )}
-        <SelectionChat text={text} visible={view === 'chat'} />
+          )}
+          <SelectionChat text={text} visible={view === 'chat'} />
+        </div>
         {view === 'lookup' && lookingUp && <Busy />}
         {view === 'lookup' && !lookingUp && (
           <>

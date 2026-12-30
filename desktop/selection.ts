@@ -67,6 +67,7 @@ export type PanelSize = { width: number; height: number }
 export const edges = ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'] as const
 export type ResizeEdge = (typeof edges)[number]
 export const minPanel = { width: 260, height: 148 }
+export const readingWidth = 760
 export function validPanelSize(size: PanelSize) {
   return (
     !!size &&
@@ -79,6 +80,7 @@ export function validPanelSize(size: PanelSize) {
 
 export type SelectionPayload = {
   hasSize: boolean
+  readingWidth: number
   id: number
   text: string
   kind: 'word' | 'en' | 'zh'
@@ -126,7 +128,7 @@ export function panelBounds(
   manual = false,
 ) {
   const width = Math.min(
-    manual ? Infinity : 392,
+    manual ? Infinity : readingWidth,
     area.width - 16,
     Math.max(150, Math.ceil(requestedWidth)),
   )

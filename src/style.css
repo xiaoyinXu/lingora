@@ -1382,6 +1382,9 @@ nav .chosen:hover {
 .compact .bubblePanel {
   padding: 9px 10px;
 }
+.selectionPanes:not([hidden]) {
+  display: contents;
+}
 .selectionPair {
   margin: 10px -16px 0;
   padding: 7px 16px 2px;
@@ -1651,6 +1654,98 @@ nav .chosen:hover {
   }
   .bubblePanel .selectionBar {
     gap: 6px;
+  }
+}
+/* The panel's shadow takes 11px on either side of a 600px window. */
+@container (min-width: 578px) {
+  .selectionPanes:not([hidden]) {
+    display: grid;
+    grid-template-columns: 53fr 47fr;
+    grid-template-rows: minmax(0, 1fr);
+    margin: 10px -16px -13px;
+    border-top: 1px solid var(--border);
+    flex: 1;
+    min-height: 76px;
+  }
+  .selectionPanes[data-source=zh] {
+    grid-template-columns: 47fr 53fr;
+  }
+  .selectionPanes .selectionPair {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding: 9px 16px 15px;
+    border-top: 0;
+  }
+  .selectionPanes .target,
+  .selectionPanes .selectionChat {
+    border-left: 1px solid var(--border);
+  }
+  .selectionPanes .selectionChat:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 12px 14px 14px;
+    background: #f0f8f5;
+    overflow: auto;
+  }
+  .selectionWrap:not(.sized) .selectionPanes .selectionChat {
+    max-height: 344px;
+  }
+  .selectionPanes .selectionThread {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overscroll-behavior: contain;
+  }
+  .selectionPanes .selectionQuestion {
+    background: #d8eee6;
+  }
+  .selectionPanes .selectionQuestion:first-child {
+    margin-top: 0;
+  }
+  .selectionPanes .selectionCompose {
+    flex: none;
+    background: white;
+    margin-top: 10px;
+  }
+  .selectionPanes .selectionCompose textarea {
+    font-size: 15px;
+  }
+  .selectionPanes .selectionPair .row {
+    flex: none;
+    min-height: 29px;
+  }
+  .selectionPanes :is(.selectionSource, .selectionAnswer) {
+    font-size: 15px;
+    line-height: 1.6;
+    overscroll-behavior: contain;
+  }
+  .selectionWrap:not(.sized) .selectionPanes :is(.selectionSource, .selectionAnswer) {
+    max-height: 288px;
+  }
+  .selectionPanes:not([hidden]) ~ .helperMessage {
+    margin-top: 22px;
+  }
+}
+@container (width < 578px) {
+  .selectionPanes[data-view=chat] .selectionPair {
+    flex: none;
+    min-height: 0;
+    padding-block: 0;
+    border: 0;
+  }
+  .selectionPanes[data-view=chat] .selectionPair .row {
+    display: none;
+  }
+  .selectionPanes[data-view=chat] .selectionSource {
+    font-size: 13px;
+    color: #506961;
+    border-left: 3px solid #9ecbbb;
+    padding: 2px 9px;
+    max-height: 65px;
   }
 }
 @container (max-width: 385px) {
