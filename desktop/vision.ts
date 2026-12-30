@@ -40,7 +40,10 @@ export async function askVision(action: VisionAction, profile: Profile) {
       : 'Transcribe visible text in natural reading order into source and translate it into answer. Retain paragraph structure and use visual context. No commentary. If no readable text, return empty strings. Set target to the requested translation language. For auto, translate predominantly Chinese text into English (en), otherwise into Simplified Chinese (zh).',
     JSON.stringify({ target, question, passage, history }),
   ].join('\n')
-  const response = await runCodex(prompt, profile, question ? undefined : schema, undefined, jpeg)
+  const response = await runCodex(prompt, profile, {
+    outputSchema: question ? undefined : schema,
+    image: jpeg,
+  })
   if (question) return { source: question, answer: response, target: undefined }
   let value
   try {

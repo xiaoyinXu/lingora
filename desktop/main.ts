@@ -1,3 +1,4 @@
+import { codexServer } from './ai.js'
 import type { ImageSettings } from './image-settings.js'
 import { chosenImage, readImage } from './image.js'
 import { listenChrome } from './chrome.js'
@@ -44,7 +45,7 @@ let card: DesktopCard
 let assistant: SelectionAssistant
 const speech = new MacSpeech(testing ? profileDir : undefined)
 const quickWidth = 560
-const quickHeight = 92
+const quickHeight = 98
 const maxQuickHeight = 480
 
 function makeWindow(small: boolean) {
@@ -143,6 +144,7 @@ else
           ? async () => process.env.LINGORA_TEST_DAILY || '{}'
           : undefined
       store = new Store(file, join(root, 'resources/dictionary.db'), undefined, generate)
+      codexServer.start()
     } catch (error) {
       dialog.showErrorBox(
         'Could not open the Lingora database',
@@ -437,11 +439,15 @@ else
       if (sender === main.webContents && daily.state.error) void daily.refresh(true)
     })
     const timer = setInterval(checkDate, 30000)
-    powerMonitor.on('resume', checkDate)
+    const resume = async () => {
+      await codexServer.resume()
+      if (!quitting) checkDate()
+    }
+    powerMonitor.on('resume', resume)
     main.on('focus', checkDate)
     app.once('before-quit', () => {
       clearInterval(timer)
-      powerMonitor.off('resume', checkDate)
+      powerMonitor.off('resume', resume)
       daily.stop()
     })
     checkDate()
@@ -464,6 +470,7 @@ else
   })
 app.on('before-quit', () => {
   quitting = true
+  codexServer.stop()
   speech.stop()
   assistant?.stop()
   card?.stop()

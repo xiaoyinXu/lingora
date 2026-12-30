@@ -181,7 +181,7 @@ try {
   await button(quick, 'Quick Chat').click()
   assert.equal(await engine(quick).inputValue(), 'gpt')
   assert.match(await quick.locator('footer').innerText(), /Send/)
-  await button(quick, 'Quick Chat').click()
+  await button(quick, 'Lookup / Translate').click()
   assert.equal(await engine(quick).inputValue(), 'apple')
   await button(quick, 'Quick Chat').click()
   assert.equal(await engine(quick).inputValue(), 'gpt')
@@ -211,6 +211,7 @@ try {
     console.log('Second Quick Chat reply received')
   }
   await button(quick, 'Remove image').click()
+  await button(quick, 'Lookup / Translate').click()
   assert.equal(await quick.locator('.searchbox textarea').inputValue(), '')
   // Stub only the OS chooser. The image file, IPC and Vision recognition are real.
   const file = join(profile, 'fixture.png')

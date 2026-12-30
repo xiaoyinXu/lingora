@@ -43,7 +43,7 @@ export type Item = { front: string; back: string; kind: 'word' | 'sentence' }
 export type Saved = Item & { id: number; due: number }
 export type EventRow = {
   id: number
-  type: Task | 'lookup' | 'review' | 'save'
+  type: Task | 'lookup' | 'review' | 'save' | 'quickChat'
   source: string
   result: string
   time: number
@@ -55,6 +55,7 @@ export type Action =
   | { op: 'remove'; id: number }
   | { op: 'grade'; id: number; grade: Grade }
   | { op: 'ai'; task: Exclude<Task, 'discuss'>; text: string }
+  | { op: 'quickChat'; question: string; history: Context }
   | { op: 'discuss'; text: string; question: string; history: Context }
   | {
       op: 'imageChat'
@@ -480,6 +481,15 @@ export class Store {
           selected ? selected + '\n\n' + source : source,
           answer,
         )
+        return { answer }
+      }
+      case 'quickChat': {
+        // The quick window owns this conversation. Never include the main tutor's chat.
+        const question = clean(a.question, 1000)
+        const history = this.discussionHistory(a.history)
+        const profile = profileFor(this.readAI(), 'chat')
+        const answer = await this.provider('chat', question, history, profile)
+        this.log('quickChat', question, answer)
         return { answer }
       }
       case 'discuss': {

@@ -33,11 +33,15 @@ open out/Lingora.app
 | In quick lookup | Action |
 | --- | --- |
 | ⌥ Space | Open quick lookup from any app, or use the current text selection when available |
+| ⌥ 1 | Switch to Lookup / Translate (the default on open) |
+| ⌥ 2 | Switch to Quick Chat |
 | ↑ / ↓ | Choose a suggestion |
-| Enter | Look up a word or translate a sentence |
+| Enter | Look up a word, translate a sentence, or send a message in Quick Chat |
 | ⌘ Enter | Force translation |
 | ⇧ Enter | Insert a line break |
 | Esc | Dismiss the panel and clear its contents |
+
+**Quick Chat** opens inside the quick window. Use the buttons at the bottom or press **⌥ 1** and **⌥ 2** while the window has focus. Switching modes keeps your lookup and chat draft. Text chat starts independently of your search and the main AI Tutor. If a screenshot is attached in lookup, Quick Chat can discuss it. Sending a message uses Codex with up to six prior turns. Dismissing the window clears the draft and starts a fresh session next time. Completed exchanges remain in History.
 
 **Quick lookup** checks the local dictionary for English words and known phrases. It translates sentences and unfamiliar multiword expressions, detects the language, and lets you copy, hear, or save the bilingual result. Choose **Open Lingora** to continue with the source text in the main window. The panel grows with its content and scrolls for long results. History appears only in the main window. Lingora never reads the clipboard automatically.
 
@@ -63,7 +67,7 @@ Open **Settings → Image Translation** (⌘ ,) to set the defaults. The image p
 
 - **Smart** is the default for Translate, quick lookup, and AI Tutor. It uses Apple Vision for clear passages and selects GPT Vision for sparse text, low recognition confidence, or side-by-side blocks. These rules can misjudge a layout.
 - **Apple Vision** reads text on the Mac. Only the text and relevant context go to Codex for translation or questions.
-- **GPT Vision** sends the whole image through the Codex SDK to a vision-capable model. It can use graphics, colors, and layout. **Quick Chat** defaults to GPT Vision and has its own setting for quick lookup and selection chat. Each question about the attached image in quick lookup resends it while GPT Vision is selected.
+- **GPT Vision** sends the whole image to a vision-capable Codex model. It can use graphics, colors, and layout. **Quick Chat** defaults to GPT Vision and has its own setting for quick lookup and selection chat. Each question about the attached image in quick lookup resends it while GPT Vision is selected.
 
 Attaching an image only creates a local preview and reads its text. Editing the source in Translate or quick lookup detaches the image. Lingora asks for permission before the first image upload and remembers your choice if you allow it. The entire frame, including any private background details, will be visible to the model. A temporary JPEG with a maximum long edge of 3,072 pixels is removed after the request. The learning database stores text history and preferences without images or thumbnails. GPT Vision requests use your Codex allowance and bypass the text translation cache.
 
@@ -142,7 +146,7 @@ Lingora skips excluded apps and protected text fields, reads up to 5,000 charact
 
 ## Daily English
 
-Lingora checks the local date on launch, while running, and after waking. The Codex SDK generates one word and one sentence per day using the default AI profile. The word includes pronunciation, part of speech, a Chinese definition, and an example. The sentence includes a Chinese translation.
+Lingora checks the local date on launch, while running, and after waking. Codex generates one word and one sentence per day using the default AI profile. The word includes pronunciation, part of speech, a Chinese definition, and an example. The sentence includes a Chinese translation.
 
 In **Settings → Daily English**, choose a level, writing style, and topics. The initial choices are B1–B2, Reflective, and topics in philosophy, personal growth, and psychology. Clear all topics to remove that restriction.
 
@@ -210,11 +214,13 @@ If the new database is missing, Lingora tries to take a SQLite snapshot of the o
 
 ## Local and online features
 
-The Electron main process manages SQLite, global shortcuts, and the Codex SDK. React requests data through a restricted IPC interface.
+The Electron main process manages SQLite, global shortcuts, and the local Codex App Server. React requests data through a restricted IPC interface.
 
 - **Local** — dictionary lookup, spelling suggestions, pronunciation, saved daily lessons, vocabulary, reviews, and history work offline.
 - **Online** — generating daily lessons uses Codex. Translation, summaries, explanations, and grammar analysis send the relevant text on a cache miss. Chat includes the current message and up to six recent turns.
-- **Authentication** — the SDK invokes the local CLI through [resources/codex-run](resources/codex-run) in a temporary working directory with a read-only sandbox and ephemeral sessions. It looks for Codex in `~/.local/bin/codex`, common Homebrew locations, and `PATH`. Lingora does not read or store your password.
+- **Process lifetime** — Lingora starts one Codex App Server over standard input and output at launch. All AI features share it, including image requests and daily generation for the desktop card. Each request gets a separate ephemeral thread with its own model settings. The server stays up while Lingora runs, including when the main window is closed. It stops on quit.
+- **Recovery** — Lingora checks the connection on wake and restarts the server after a crash. If setup fails before submission, the Codex SDK can handle the request. Lingora never automatically resends a submitted request through the SDK.
+- **Authentication** — both paths use the local Codex CLI with temporary working directories, a read-only sandbox and ephemeral sessions. SDK calls go through [resources/codex-run](resources/codex-run). Lingora looks for Codex in `~/.local/bin/codex`, common Homebrew locations, and `PATH`. Lingora does not read or store your password.
 
 ## Development and testing
 
@@ -230,6 +236,7 @@ Follow the [quick start](#quick-start) to install dependencies. Quit any running
 | `node scripts/image-preview.mjs` | Check local OCR, paste, drop, and chat inputs in the packaged app. Add `--live` for translation and follow-up questions through Codex |
 | `node scripts/panel-preview.mjs` | Test panel resizing, pinning, scrolling, and restoration in the packaged app. Add `--live` to translate a passage and capture the pinned panel |
 | `node scripts/preview.mjs --packaged --mixed-live` | Translate a mixed English and Chinese selection |
+| `node scripts/preview.mjs --packaged --quick-chat-live` | Send two Quick Chat messages via Codex and verify mode switching |
 | `node scripts/preview.mjs --packaged --quick-live` | Test both translation directions, bookmarking, and cache hits in quick lookup |
 | `node scripts/preview.mjs --packaged --ai-live` | Test grammar analysis, Fast Mode translation, and cache reuse |
 | `node scripts/preview.mjs --packaged --live` | Test both translation directions, two chat turns, and an AI explanation |

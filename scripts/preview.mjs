@@ -251,7 +251,7 @@ try {
       name,
     )
   }
-  const quickField = quick.locator('textarea')
+  const quickField = quick.locator('.searchbox textarea')
   const compact = async () => {
     await quick.waitForFunction(
       () => window.innerHeight <= 100 && document.querySelector('textarea')?.value === '',
@@ -285,6 +285,54 @@ try {
     { timeout: 3000 },
   )
   await shot('quick-resilient', quick)
+  const chatField = quick.locator('.selectionCompose textarea')
+  const lookupMode = quick.locator('[aria-keyshortcuts="Alt+1"]')
+  const chatMode = quick.locator('[aria-keyshortcuts="Alt+2"]')
+  const focused = async field => {
+    await field.waitFor()
+    assert.equal(await field.evaluate(el => el === document.activeElement), true)
+  }
+  assert.equal(await lookupMode.getAttribute('aria-pressed'), 'true')
+  const initialEvents = (await state()).events.length
+  await quickField.press('Alt+Digit2')
+  await focused(chatField)
+  assert.equal(await chatField.inputValue(), '')
+  await chatField.fill('How can I politely ask for more time?')
+  await chatField.press('Shift+Enter')
+  assert.ok((await chatField.inputValue()).endsWith('\n'))
+  await chatField.press('Alt+Digit1')
+  await focused(quickField)
+  assert.equal(await quickField.inputValue(), 'resilient')
+  await quick.locator('.detail .definition').waitFor()
+  await chatMode.click()
+  await focused(chatField)
+  assert.equal(await chatField.inputValue(), 'How can I politely ask for more time?\n')
+  assert.equal((await state()).events.length, initialEvents)
+  await shot('quick-chat-draft', quick)
+  if (process.argv.includes('--quick-chat-live')) {
+    await chatField.press('Enter')
+    await quick.locator('.selectionReply,.helperMessage').first().waitFor({ timeout: 100000 })
+    assert.equal(await quick.locator('.helperMessage').count(), 0, await quick.locator('body').innerText())
+    const result = await state()
+    assert.equal(result.events[0].type, 'quickChat')
+    assert.equal(result.events[0].source, 'How can I politely ask for more time?')
+    assert.equal(result.chat.length, 0)
+    await shot('quick-chat-live', quick)
+    await lookupMode.click()
+    await quickField.press('Alt+Digit2')
+    await quick.locator('.selectionReply').waitFor()
+    await chatField.fill('Make it shorter, please.')
+    await chatField.press('Enter')
+    await quick.locator('.selectionReply').nth(1).waitFor({ timeout: 100000 })
+    console.log('Live Quick Chat two turns passed')
+  }
+  await lookupMode.click()
+  await focused(quickField)
+  await quick.waitForFunction(() => {
+    const body = document.querySelector('.lookupBody')
+    return body.clientHeight === document.querySelector('.lookupContent').offsetHeight
+  })
+  console.log('Quick mode buttons, Option+1/2, focus, draft and lookup preservation passed')
   const expanded = await bounds()
   assert.equal(expanded.y, initial.y)
   assert.equal(expanded.x, initial.x)
@@ -293,6 +341,17 @@ try {
   await quick.getByRole('button', { name: 'Clear', exact: true }).click()
   await compact()
   await shot('quick-empty', quick)
+  await quickField.press('Alt+Digit2')
+  await focused(chatField)
+  // Test windows are offscreen. Replay the hide event emitted on dismiss.
+  await app.evaluate(({BrowserWindow}) => {
+    BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('#quick')).emit('hide')
+  })
+  await compact()
+  await focused(quickField)
+  assert.equal(await chatField.inputValue(), '')
+  assert.equal(await quick.locator('.selectionReply').count(), 0)
+  assert.equal(await lookupMode.getAttribute('aria-pressed'), 'true')
   await quickField.fill('resilent')
   const suggestions = quick.locator('.suggestions button')
   await suggestions.first().waitFor()
@@ -686,8 +745,8 @@ try {
   await click('加入单词本')
   await main.getByRole('button', { name: '取消收藏' }).waitFor()
   await shot('dictionary')
-  await quick.locator('textarea').fill('clarify')
-  await quick.locator('textarea').press('Enter')
+  await quick.locator('.searchbox textarea').fill('clarify')
+  await quick.locator('.searchbox textarea').press('Enter')
   await quick.locator('.detail h2').waitFor()
   await shot('quick', quick)
   await checkVoice(() => quick.getByRole('button', { name: '朗读' }).click())

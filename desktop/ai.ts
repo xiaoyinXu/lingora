@@ -1,5 +1,6 @@
 import { defaultsAI, profileFor, type Profile } from './ai-settings.js'
-import { Codex } from '@openai/codex-sdk'
+import { CodexServer } from './codex-server.js'
+import { Codex, type ThreadEvent } from '@openai/codex-sdk'
 import { existsSync, mkdtempSync, rmdirSync, writeFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,6 +37,8 @@ export function sdkParams(profile: Profile) {
     thread: { model: profile.model, modelReasoningEffort: profile.effort },
   }
 }
+export const codexServer = new CodexServer(codexEnv)
+
 export async function ask(
   task: Task,
   input: string,
@@ -52,17 +55,10 @@ export async function ask(
       input,
     }),
   ].join('\n')
-  return runCodex(prompt, profile)
+  return runCodex(prompt, profile, { translation: task === 'en' || task === 'zh' })
 }
 
-export async function runCodex(
-  prompt: string,
-  profile: Profile,
-  outputSchema?: unknown,
-  cancel?: AbortSignal,
-  image?: Uint8Array,
-): Promise<string> {
-  const params = sdkParams(profile)
+function codexEnv() {
   const env: Record<string, string> = {}
   for (const key of [
     'HOME',
@@ -81,16 +77,82 @@ export async function runCodex(
     [join(homedir(), '.local/bin/codex'), '/opt/homebrew/bin/codex', '/usr/local/bin/codex'].find(
       existsSync,
     ) ?? 'codex'
-  const sdk = new Codex({
-    codexPathOverride: fileURLToPath(new URL('../resources/codex-run', import.meta.url)),
-    env,
-    config: params.config,
+  return env
+}
+
+// Resolve at turn.completed, not at item.completed (which can be commentary).
+// Keep consuming the iterator so the SDK can reap its child and clean up.
+function streamedTranslation(
+  events: AsyncIterable<ThreadEvent>,
+  signal: AbortSignal,
+  cleanup: () => void,
+) {
+  return new Promise<string>((resolve, reject) => {
+    async function drain() {
+      let answer = ''
+      let delivered = false
+      for await (const event of events) {
+        if (event.type === 'turn.started') answer = ''
+        if (event.type === 'turn.failed') throw Error(event.error.message)
+        if (
+          event.type === 'item.completed' &&
+          event.item.type === 'agent_message' &&
+          (!event.item.phase || event.item.phase === 'final_answer')
+        )
+          answer = event.item.text.trim()
+        if (event.type === 'turn.completed') {
+          signal.throwIfAborted()
+          if (!answer) throw Error('Empty translation')
+          delivered = true
+          resolve(answer)
+        }
+      }
+      if (!delivered) reject(Error('Incomplete translation'))
+    }
+    void drain().catch(reject).finally(cleanup)
   })
-  const dir = mkdtempSync(join(tmpdir(), 'lingora-'))
-  const imagePath = join(dir, 'image.jpg')
+}
+
+type CodexOptions = {
+  outputSchema?: unknown
+  cancel?: AbortSignal
+  image?: Uint8Array
+  translation?: boolean
+}
+export async function runCodex(
+  prompt: string,
+  profile: Profile,
+  { outputSchema, cancel, image, translation }: CodexOptions = {},
+): Promise<string> {
   const timeout = AbortSignal.timeout(90000)
   const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout
+  let dir: string | undefined
+  let imagePath: string | undefined
+  let deferred = false
+  function cleanup() {
+    try {
+      if (imagePath) rmSync(imagePath, { force: true })
+      if (dir) rmdirSync(dir)
+    } catch {
+      /* Only remove empty work directories. */
+    }
+  }
   try {
+    if (image) {
+      dir = mkdtempSync(join(tmpdir(), 'lingora-'))
+      imagePath = join(dir, 'image.jpg')
+      writeFileSync(imagePath, image, { mode: 0o600, flag: 'wx' })
+    }
+    const result = await codexServer.run({ text: prompt, profile, signal, imagePath, outputSchema })
+    if (result !== undefined) return result
+    signal.throwIfAborted()
+    const params = sdkParams(profile)
+    const sdk = new Codex({
+      codexPathOverride: fileURLToPath(new URL('../resources/codex-run', import.meta.url)),
+      env: codexEnv(),
+      config: params.config,
+    })
+    dir ??= mkdtempSync(join(tmpdir(), 'lingora-'))
     const thread = sdk.startThread({
       workingDirectory: dir,
       skipGitRepoCheck: true,
@@ -99,9 +161,14 @@ export async function runCodex(
       webSearchMode: 'disabled',
       ...params.thread,
     })
-    if (image) writeFileSync(imagePath, image, { mode: 0o600, flag: 'wx' })
+    if (translation) {
+      const { events } = await thread.runStreamed(prompt, { signal })
+      const answer = streamedTranslation(events, signal, cleanup)
+      deferred = true
+      return await answer
+    }
     const turn = await thread.run(
-      image
+      imagePath
         ? [
             { type: 'text', text: prompt },
             { type: 'local_image', path: imagePath },
@@ -130,11 +197,6 @@ export async function runCodex(
       throw Error('当前账号可能不支持此组合，请在 AI 设置中更换模型或推理强度，或关闭 Fast Mode。')
     throw Error('Codex 暂不可用，请检查网络、CLI 安装和登录状态（codex login）。')
   } finally {
-    try {
-      if (image) rmSync(imagePath, { force: true })
-      rmdirSync(dir)
-    } catch {
-      /* only remove empty work directories */
-    }
+    if (!deferred) cleanup()
   }
 }

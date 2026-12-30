@@ -249,6 +249,7 @@ export function Records({ book = false }: { book?: boolean }) {
     grammar: t('语法分析'),
     summary: t('摘要'),
     discuss: t('划词对话'),
+    quickChat: t('快捷对话'),
     en: t('中译英'),
     zh: t('英译中'),
     review: t('复习'),
@@ -286,7 +287,7 @@ export function Records({ book = false }: { book?: boolean }) {
             (filter === 'translation'
               ? ['en', 'zh'].includes(e.type)
               : filter === 'chat'
-                ? ['chat', 'discuss'].includes(e.type)
+                ? ['chat', 'discuss', 'quickChat'].includes(e.type)
                 : filter === e.type)),
       )
   return (

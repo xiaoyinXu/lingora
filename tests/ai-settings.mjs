@@ -121,6 +121,7 @@ test('SDK passes model, effort and optional priority to the isolated CLI', async
 printf '%s\\n' "$@" > "$HOME/options"
 cat >/dev/null
 echo '{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"ok"}}'
+echo '{"type":"turn.completed","usage":{}}'
 `,
     { mode: 0o700 },
   )

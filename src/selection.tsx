@@ -160,13 +160,13 @@ export function AssistantPrefs({
 export function SelectionChat({
   text,
   visible,
-  quick = false,
+  quick,
   translation,
   baseImage,
 }: {
   text: string
   visible: boolean
-  quick?: boolean
+  quick?: 'text' | 'image'
   translation?: string
   baseImage?: Uint8Array
 }) {
@@ -176,7 +176,10 @@ export function SelectionChat({
   const [pending, send] = useState('')
   const [error, fail] = useState('')
   const image = useImage(!!pending, undefined, true)
-  const prompt = quick
+  const standalone = quick === 'text'
+  const prompt = standalone
+    ? t('和我聊聊，或问个英语问题…')
+    : quick
     ? baseImage
       ? t('针对图片提问…')
       : t('针对图片文字提问…')
@@ -198,7 +201,7 @@ export function SelectionChat({
       pending ||
       image.busy ||
       image.noText ||
-      (!jpeg && !photo && !text)
+      (!standalone && !jpeg && !photo && !text)
     )
       return
     const source = [photo?.text, question].filter(Boolean).join('\n\n') || t('请查看图片')
@@ -220,7 +223,9 @@ export function SelectionChat({
             }
           : photo
             ? { op: 'imageChat', text: photo.text, selection, question }
-            : { op: 'discuss', ...selection, question },
+            : standalone
+              ? { op: 'quickChat', question, history: selection.history }
+              : { op: 'discuss', ...selection, question },
       )
       update((prev) => [...prev, { source, result: r.answer! }])
       image.clear()
@@ -286,7 +291,7 @@ export function SelectionChat({
             !!pending ||
             image.busy ||
             image.noText ||
-            (!baseImage && !image.image && !text)
+            (!standalone && !baseImage && !image.image && !text)
           }
           onClick={() => void submit()}
         >

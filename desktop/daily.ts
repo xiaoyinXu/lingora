@@ -105,7 +105,7 @@ export async function generateDaily(
   ]
     .filter(Boolean)
     .join('\n')
-  const raw = await runCodex(prompt, profile, schema, signal)
+  const raw = await runCodex(prompt, profile, { outputSchema: schema, cancel: signal })
   return part ? raw : JSON.stringify({ lessons: [JSON.parse(raw)] })
 }
 

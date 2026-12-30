@@ -151,3 +151,24 @@ test('AI fallback for a dictionary miss is reusable offline', async (t) => {
   db.restart()
   assert.equal((await db.store.run({ op: 'lookup', text })).answer, 'A useful expression')
 })
+
+test('Quick Chat keeps its own six-turn context and does not change AI Tutor', async (t) => {
+  const calls = []
+  const { store } = setup(t, async (task, input, history) => {
+    calls.push({ task, input, history })
+    return 'Test answer'
+  })
+  await store.run({ op: 'ai', task: 'chat', text: 'Separate tutor session' })
+  const message = { op: 'quickChat', question: 'How was your day?', history: [] }
+  await store.run(message)
+  assert.deepEqual(calls.at(-1), { task: 'chat', input: message.question, history: [] })
+  const history = Array.from({ length: 9 }, (_, i) => ({ source: 'Q' + i, result: 'A' + i }))
+  await store.run({ ...message, history })
+  assert.deepEqual(calls.at(-1).history, history.slice(-6))
+  assert.equal(store.state().chat.length, 1)
+  assert.equal(store.state().events[0].type, 'quickChat')
+  await assert.rejects(store.run({ ...message, question: '   ' }))
+  await assert.rejects(store.run({ ...message, question: 'a'.repeat(1001) }))
+  await assert.rejects(store.run({ ...message, history: [null] }))
+  assert.equal(calls.length, 3)
+})

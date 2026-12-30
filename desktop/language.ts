@@ -51,6 +51,8 @@ const english = {
   添加图片: 'Add image',
   移除图片: 'Remove image',
   快捷对话: 'Quick Chat',
+  '查词 / 翻译': 'Lookup / Translate',
+  '和我聊聊，或问个英语问题…': 'Start a conversation or ask about English…',
   '针对图片提问…': 'Ask about this image…',
   '针对图片文字提问…': 'Ask about the text in this image…',
   '可直接发送翻译，或输入问题…': 'Send to translate or ask a question…',

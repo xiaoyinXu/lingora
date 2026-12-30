@@ -12,6 +12,7 @@ import {
   Languages,
   Undo2,
   CornerDownLeft,
+  MessagesSquare,
 } from 'lucide-react'
 import { api, useUI, request, Icon, Speak, Save, Busy, CopyText } from './shared'
 import { quickTarget } from '../desktop/quick'
@@ -84,14 +85,35 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
   const [error, setError] = useState('')
   const seq = useRef(0)
   const [chat, setChat] = useState(false)
-  const image = useImage(
-    busy,
-    (value) => {
-      change(value)
-      setChat(false)
-    },
-    chat,
-  )
+  function switchMode(next: boolean) {
+    if (next === chat) {
+      const field = next
+        ? root.current?.querySelector<HTMLTextAreaElement>('.selectionCompose textarea')
+        : multiline.current
+      field?.focus()
+      return
+    }
+    setChat(next)
+  }
+  useEffect(() => {
+    if (!quick) return
+    function modeKey(event: KeyboardEvent) {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing)
+        return
+      // Option changes event.key on macOS (e.g. ¡ and ™). Match the physical keys.
+      if (event.code !== 'Digit1' && event.code !== 'Digit2') return
+      event.preventDefault()
+      switchMode(event.code === 'Digit2')
+    }
+    window.addEventListener('keydown', modeKey)
+    return () => window.removeEventListener('keydown', modeKey)
+  }, [quick, chat])
+  useLayoutEffect(() => {
+    if (!quick) return
+    if (!chat) multiline.current?.focus()
+    root.current?.querySelector('.lookupBody')?.scrollTo(0, 0)
+  }, [quick, chat])
+  const image = useImage(busy, change, chat)
   const fromImage = quick && !!image.image
   const { entry, answer } = result
   const guesses = entry || answer ? [] : (result.corrections ?? [])
@@ -124,11 +146,7 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
       )
       clearTimeout(pending)
       // Avoid collapsing and expanding between consecutive suggestion requests.
-      if (
-        height < window.innerHeight &&
-        multiline.current?.value &&
-        !sections[1].childElementCount
-      ) {
+      if (height < window.innerHeight && multiline.current?.value && !sections[1].offsetHeight) {
         pending = window.setTimeout(() => api.resizeQuick(height), 160)
       } else api.resizeQuick(height)
     })
@@ -247,10 +265,7 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
   function change(text: string) {
     seq.current++
     setCorrectedFrom('')
-    if (!text) {
-      image.clear()
-      setChat(false)
-    }
+    if (!text) image.clear()
     setQuery(text)
     setTerm('')
     setTranslated(undefined)
@@ -287,7 +302,7 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
       className={['lookup', quick && 'quick imageInput', chat && 'chatOpen']
         .filter(Boolean)
         .join(' ')}
-      {...(quick ? image.handlers : {})}
+      {...(quick && !chat ? image.handlers : {})}
     >
       <div className="searchbox">
         <Search />
@@ -353,23 +368,9 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
       </div>
       <div className="lookupBody">
         <div className="lookupContent">
-          {quick && image.preview && (
-            <div className="quickImage">
-              {image.preview}
-              {fromImage && (
-                <button
-                  className="soft"
-                  aria-pressed={chat}
-                  disabled={busy}
-                  onClick={() => setChat(!chat)}
-                >
-                  {t('快捷对话')}
-                </button>
-              )}
-            </div>
-          )}
-          {error && <div className="error">{localize(error)}</div>}
-          {!!choices.length && (
+          {quick && image.preview && <div className="quickImage">{image.preview}</div>}
+          {error && (!chat || fromImage) && <div className="error">{localize(error)}</div>}
+          {!chat && !!choices.length && (
             <div className="panel suggestions">
               {choices.map((c, i) => (
                 <button
@@ -384,7 +385,7 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
               ))}
             </div>
           )}
-          {!fromImage && !term && !choices.length && translateHint && (
+          {!chat && !fromImage && !term && !choices.length && translateHint && (
             <div className="quickHint">
               <Languages size={16} />
               <span>{t('未命中缓存时，原文会发送给 Codex。')}</span>
@@ -411,7 +412,7 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
               <p>{t('离线词典 · ECDICT　770,611 条词条')}</p>
             </div>
           )}
-          {translated && (
+          {translated && (!chat || fromImage) && (
             <section className="quickTranslation">
               {!chat && (
                 <>
@@ -455,17 +456,17 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
               </div>
             </section>
           )}
-          {fromImage && (
+          {quick && (
             <SelectionChat
-              key={image.attachmentId}
+              key={fromImage ? image.attachmentId : 'text'}
               baseImage={image.jpeg}
-              text={query}
+              text={fromImage ? query : ''}
               visible={chat}
-              quick
-              translation={answer}
+              quick={fromImage ? 'image' : 'text'}
+              translation={fromImage ? answer : undefined}
             />
           )}
-          {term && !translated && (
+          {!chat && term && !translated && (
             <div className="panel detail">
               {(entry || !guesses.length || answer) && (
                 <div className="row">
@@ -529,16 +530,49 @@ export function Lookup({ initial = '', quick = false }: { initial?: string; quic
       </div>
       {quick && (
         <footer>
-          <span>
-            {chat
-              ? t('↵ 发送　⇧ ↵ 换行')
-              : translateHint
-                ? t('↵ 翻译　⇧ ↵ 换行')
-                : t('↵ 查词　⌘ ↵ 翻译')}
-            {'　'}{t('esc 关闭')}
+          <div className="quickModes">
+            <button
+              type="button"
+              aria-label={t('查词 / 翻译')}
+              aria-keyshortcuts="Alt+1"
+              aria-pressed={!chat}
+              onClick={() => switchMode(false)}
+            >
+              <Search size={13} />
+              {t('查词 / 翻译')}
+              <kbd>⌥1</kbd>
+            </button>
+            <button
+              type="button"
+              aria-label={t('快捷对话')}
+              aria-keyshortcuts="Alt+2"
+              aria-pressed={chat}
+              onClick={() => switchMode(true)}
+            >
+              <MessagesSquare size={13} />
+              {t('快捷对话')}
+              <kbd>⌥2</kbd>
+            </button>
+          </div>
+          <span
+            className="quickKeys"
+            title={
+              chat
+                ? t('↵ 发送　⇧ ↵ 换行')
+                : translateHint
+                  ? t('↵ 翻译　⇧ ↵ 换行')
+                  : t('↵ 查词　⌘ ↵ 翻译')
+            }
+          >
+            {chat ? '↵ ' + t('发送') : (translateHint ? '↵ ' : '⌘ ↵ ') + t('翻译')}
           </span>
           <button
-            onClick={() => api.window(translateHint ? 'translation' : 'main', term || query.trim())}
+            title={t('打开 Lingora')}
+            onClick={() =>
+              chat
+                ? api.window('main')
+                : api.window(translateHint ? 'translation' : 'main', term || query.trim())
+            }
           >
             {t('打开 Lingora')} <ArrowUpRight size={14} />
           </button>
