@@ -57,7 +57,7 @@ lingora test
 
 - `h/l` and `b/w` move by word, `j/k` by wrapped row. Use `0/$` for row edges, `gg/G` for the first and last rows, `()` for sentences, `{}` for sections, and Ctrl+U / Ctrl+D for half a page.
 - `v` toggles word selection, `V` selects whole rows, and `o` switches the active end. The header shows NORMAL, VISUAL or V-LINE. While reading, numbers repeat movements and lowercase `b` and `h` move back.
-- In VISUAL or V-LINE, `Esc` or `Ctrl+C` returns to NORMAL at the active end of the selection. Press either key again to return to the quiz. In the quiz, `Ctrl+C` quits.
+- In VISUAL or V-LINE, `Esc` or `Ctrl+C` returns to NORMAL at the active end of the selection. In NORMAL, `Esc` returns to the quiz and `Ctrl+C` cancels the current action without moving the cursor. Repeated `Ctrl+C` presses never quit the interactive quiz. Use `q` or `:q` followed by Enter to quit.
 
 **Vim commands.** Type `:` to open the command line. Enter runs the command. Esc or Ctrl+C cancels it and keeps your selection. Backspace edits the command and Ctrl+U clears it.
 

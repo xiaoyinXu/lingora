@@ -14,7 +14,8 @@ const usage = `lingora test [1-20] [--offline]
   Click or drag to select. Tab to start, arrows move, Shift+arrows extend.
   S sentence, Enter translate, Space listen, F save, Esc back.
   Vim: j/k move by row, h/l or b/w by word while reading. v selects words, V lines.
-  Esc or Ctrl+C returns from Visual to Normal, then back to the quiz.
+  Esc or Ctrl+C leaves Visual. In Normal, Esc returns to the quiz.
+  Ctrl+C cancels the current action without quitting the interactive quiz.
   Type :help for commands, :q to quit, :q! to force quit, :w to save a selection.
   Try vis for a sentence, vip for a paragraph, or v2w for three words.`
 const dir = join(homedir(), '.lingora')

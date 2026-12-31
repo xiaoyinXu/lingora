@@ -610,13 +610,18 @@ renderer.keyInput.on('keypress', (key) => {
     paint()
     return
   }
-  if (k === 'q' || (interrupt && cursor.focus < 0)) {
+  if (k === 'q') {
     renderer.destroy()
     return
   }
   if (cancel) {
     if (cursor.mode !== 'NORMAL') {
       select(cursor.focus)
+    } else if (interrupt) {
+      // Repeated Ctrl+C must never advance to another mode or quit the quiz.
+      cursor.prefix = ''
+      clearGloss()
+      paint()
     } else {
       if (cursor.focus < 0 && !graded) hint = false
       reset()

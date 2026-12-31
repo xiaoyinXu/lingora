@@ -50,7 +50,7 @@ def run(home, scenario, expected_cards):
 def exercise(master, expect):
     os.write(master, b"vis\r")
     expect(b"Sentence translation requires Codex")
-    # Both exit keys collapse the selection first, then leave reading.
+    # Esc leaves Visual first, then returns to the quiz.
     os.write(master, b"\x1b")
     expect(b"NORMAL")
     os.write(master, b"\x1b")
@@ -64,7 +64,7 @@ def exercise(master, expect):
         expect(mode)
         os.write(master, key)
         expect(b"NORMAL")
-        os.write(master, key)
+        os.write(master, b"\x1b")
         expect(b"Choose")
     os.write(master, b"h")
     expect(b"Hint")
@@ -84,6 +84,26 @@ def exercise(master, expect):
     os.write(master, b"\r")
     expect(b"ROUND COMPLETE")
     os.write(master, b"q")
+
+
+def interrupt_safety(master, expect):
+    # The last option is in ECDICT. Repeated interrupts must keep focus on it.
+    os.write(master, b"G")
+    expect(b"NORMAL")
+    os.write(master, b"\x03\x03\x03\r")
+    expect(b"ECDICT")
+    os.write(master, b"\x03")
+    expect(b"Translate")
+    os.write(master, b"\x1b")
+    expect(b"Choose")
+    # Ctrl+C must neither exit nor choose C. Submitting still skips this question.
+    os.write(master, b"\x03\x03\r")
+    expect(b"Skipped")
+    os.write(master, b"\x03\r")
+    expect(b"ROUND COMPLETE")
+    os.write(master, b"\x03:help\r")
+    expect(b"Save selection and quit")
+    os.write(master, b":q\r")
 
 
 def quit_commands(master, expect):
@@ -123,6 +143,8 @@ def save_quit(master, expect):
     os.write(master, b"w:wq\r")
 
 
-for scenario, count in [(exercise, 1), (quit_commands, 0), (force_quit, 0), (save_quit, 2)]:
+for scenario, count in [
+    (exercise, 1), (interrupt_safety, 0), (quit_commands, 0), (force_quit, 0), (save_quit, 2)
+]:
     with tempfile.TemporaryDirectory() as profile:
         run(profile, scenario, [("word",)] * count)
