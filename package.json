@@ -5,11 +5,15 @@
   "type": "module",
   "description": "语屿 · 个人英语学习桌面应用",
   "main": "build/main.js",
+  "bin": {
+    "lingora": "bin/lingora.mjs"
+  },
   "scripts": {
+    "build:cli": "python3 scripts/dictionary.py && tsc -p tsconfig.desktop.json",
     "build": "python3 scripts/dictionary.py && sh scripts/selection.sh && sh scripts/ocr.sh && tsc -p tsconfig.desktop.json && tsc --noEmit && vite build --base ./",
     "start": "electron .",
     "dev": "pnpm run build && pnpm run build:card && electron .",
-    "test": "pnpm run build && ELECTRON_RUN_AS_NODE=1 electron --test tests/*.mjs",
+    "test": "pnpm run build && ELECTRON_RUN_AS_NODE=1 electron --test tests/*.mjs && python3 tests/terminal.py",
     "screenshots": "pnpm run build && node scripts/preview.mjs",
     "check-ai": "tsc -p tsconfig.desktop.json && node scripts/check-ai.mjs",
     "package:mac": "pnpm run build && python3 scripts/package.py",
@@ -18,6 +22,7 @@
   },
   "dependencies": {
     "@openai/codex-sdk": "0.179.0",
+    "@opentui/core": "0.9.19",
     "lucide-react": "0.563.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -32,5 +37,8 @@
     "typescript": "~5.9.3",
     "vite": "^7.3.0"
   },
-  "productName": "Lingora"
+  "productName": "Lingora",
+  "optionalDependencies": {
+    "@oven/bun-darwin-aarch64": "1.5.0"
+  }
 }

@@ -4,7 +4,7 @@
 
 Lingora is an English learning app for Apple Silicon Macs. Press **⌥ Space** to look up a word or translate a sentence, save expressions you want to remember, and revisit them with spaced repetition. The dictionary, pronunciation, and reviews work offline.
 
-[Quick start](#quick-start) · [Chrome extension](#chrome-extension) · [Selection assistant](#selection-assistant) · [Daily English](#daily-english) · [Data and migration](#data-and-migration) · [Development and testing](#development-and-testing)
+[Quick start](#quick-start) · [Terminal quiz](#terminal-quiz) · [Chrome extension](#chrome-extension) · [Selection assistant](#selection-assistant) · [Daily English](#daily-english) · [Data and migration](#data-and-migration) · [Development and testing](#development-and-testing)
 
 ## Quick start
 
@@ -27,6 +27,51 @@ Once Lingora opens, press **⌥ Space**, type `resilient`, and press **Enter** t
 pnpm run package:mac
 open out/Lingora.app
 ```
+
+## Terminal quiz
+
+After installing dependencies, run these commands from the repository root. The symlink lets you run `lingora` anywhere if `~/.local/bin` is on your PATH. You can also use `./bin/lingora.mjs test` directly.
+
+```sh
+pnpm run build:cli
+mkdir -p ~/.local/bin
+ln -s "$PWD/bin/lingora.mjs" ~/.local/bin/lingora
+lingora test
+```
+
+`lingora test` opens an OpenTUI reading quiz with 10 questions. Use `lingora test 5` for a shorter round (1–20 questions). On Apple Silicon, pnpm installs a project-local Bun runtime. A wide terminal puts the questions beside the passage. Narrow windows stack them. Use the wheel or Page Up / Page Down to scroll.
+
+| Input | Action |
+| --- | --- |
+| A–D or 1–4, then Enter | Choose and submit. Enter alone skips. Press Enter again for the next question. |
+| H | Toggle the English hint |
+| Click a word or drag over text | Select text in the passage, question, options or hint |
+| Tab / Shift+Tab | Jump between sections |
+| ← / →, ↑ / ↓, Shift+arrows | Move by word or sentence, or extend the selection |
+| S | Select the current sentence, or the question if nothing is selected |
+| Enter with a selection | Show or hide the Chinese translation without submitting |
+| Space / F | Listen using macOS speech / save the selection to Vocabulary |
+| Esc / Q | Step back one mode / quit |
+
+**Vim keys.** Click a word or use Tab to start reading. Press `vis` to select its sentence, `vip` for the paragraph, or `v2w` for the word plus the next two. Enter translates the selection. Without a cursor these selections start at the first paragraph.
+
+- `h/l` and `b/w` move by word, `j/k` by wrapped row. Use `0/$` for row edges, `gg/G` for the first and last rows, `()` for sentences, `{}` for sections, and Ctrl+U / Ctrl+D for half a page.
+- `v` toggles word selection, `V` selects whole rows, and `o` switches the active end. The header shows NORMAL, VISUAL or V-LINE. While reading, numbers repeat movements and lowercase `b` and `h` move back.
+- In VISUAL or V-LINE, `Esc` or `Ctrl+C` returns to NORMAL at the active end of the selection. Press either key again to return to the quiz. In the quiz, `Ctrl+C` quits.
+
+**Vim commands.** Type `:` to open the command line. Enter runs the command. Esc or Ctrl+C cancels it and keeps your selection. Backspace edits the command and Ctrl+U clears it.
+
+| Command | Action |
+| --- | --- |
+| `:q`, `:quit`, `:qa` | Quit. If a lookup or save is pending, stay in the quiz. |
+| `:q!`, `:qa!` | Quit immediately and cancel pending work. Existing cards are kept. |
+| `:w` | Save the selection to Vocabulary, just like F. |
+| `:wq` | Quit only after the selection is saved or confirmed to already exist. |
+| `:help`, `:h` | Show the command list. |
+
+The first passage is local. Codex prepares later passages and questions in one background request using your default AI profile. Lingora sends the genre and word sets. Once a passage is open it stays the same. If generation is slow or fails validation, the local reading remains available. Single words use ECDICT first. Translating or saving longer selections and unknown words sends the selected text to Codex using your translation profile. These requests use your Codex allowance. The CLI reuses the desktop app's server through `~/.lingora/quiz.sock` or starts a temporary server without opening a window.
+
+Use `lingora test --offline` to disable Codex. The local bank has 10 readings and 80 choices across five ECDICT frequency bands. Scores describe this sample only. Skips count as misses. Only explicitly saved cards go into `~/.lingora/lingora.db`. Answers and scores stay in the terminal. Piped input or output uses the plain-text, single-sentence quiz.
 
 ## Using Lingora
 

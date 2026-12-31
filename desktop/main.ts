@@ -1,6 +1,8 @@
 import { codexServer } from './ai.js'
 import type { ImageSettings } from './image-settings.js'
 import { chosenImage, readImage } from './image.js'
+import { study } from './reading-service.js'
+import { generatePrompts, listenQuiz } from './quiz-service.js'
 import { listenChrome } from './chrome.js'
 import type { DailySettings } from './daily-settings.js'
 import { type Language, type Message, translate } from './language.js'
@@ -153,6 +155,12 @@ else
       app.quit()
       return
     }
+    const stopQuiz = listenQuiz(
+      dirname(file),
+      (words, signal) => generatePrompts(words, store.readAI().base, signal),
+      (request, signal) => study(request, store.readAI(), signal),
+    )
+    app.once('before-quit', stopQuiz)
     ipcMain.handle('language', () => store.readLanguage())
     main = makeWindow(false)
     quick = makeWindow(true)
